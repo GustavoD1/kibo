@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import signal
 import subprocess
+import threading
 import time
 import urllib.request
 
+from . import ui
 from .config import BASE_URL, HOST, PORT, PYTHON, STATE_DIR, Profile
 
 STATE = STATE_DIR / "server.json"
@@ -39,8 +43,44 @@ def _ready() -> bool:
         return False
 
 
-def stop() -> None:
+_lock_guard = threading.Lock()
+_lock_depth = 0
+_lock_file = None
+
+
+@contextlib.contextmanager
+def model_lock():
+    """One user of the model across processes (flock); reentrant inside this process."""
+    global _lock_depth, _lock_file
+    with _lock_guard:
+        if _lock_depth == 0:
+            STATE_DIR.mkdir(exist_ok=True)
+            f = open(STATE_DIR / "model.lock", "w")
+            try:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    ui.info("Otro Kibo está usando el modelo; espero a que termine…")
+                    fcntl.flock(f, fcntl.LOCK_EX)
+            except BaseException:
+                f.close()
+                raise
+            _lock_file = f
+        _lock_depth += 1
+    try:
+        yield
+    finally:
+        with _lock_guard:
+            _lock_depth -= 1
+            if _lock_depth == 0:
+                _lock_file.close()  # closing releases the flock
+                _lock_file = None
+
+
+def stop(only_mine: bool = False) -> None:
     cur = current()
+    if only_mine and (cur or {}).get("owner") != os.getpid():
+        return
     if cur:
         os.kill(cur["pid"], signal.SIGTERM)
         for _ in range(50):
@@ -92,11 +132,12 @@ def ensure(profile: Profile, timeout: float = 300) -> None:
         stdout=open(LOG, "a"), stderr=subprocess.STDOUT, start_new_session=True,
     )
     now = time.time()
+    dog = subprocess.Popen([str(PYTHON), "-c", "from kibo.server import watchdog; watchdog()"],
+                           cwd=str(STATE_DIR.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           start_new_session=True)
     STATE.write_text(json.dumps({"pid": proc.pid, "model": profile.model, "profile": profile.name,
-                                 "est_gb": profile.est_gb, "started": now, "last_used": now}))
-    subprocess.Popen([str(PYTHON), "-c", "from kibo.server import watchdog; watchdog()"],
-                     cwd=str(STATE_DIR.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+                                 "est_gb": profile.est_gb, "started": now, "last_used": now,
+                                 "owner": os.getpid(), "watchdog": dog.pid}))
     start = time.time()
     while time.time() - start < timeout:
         if proc.poll() is not None:

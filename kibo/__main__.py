@@ -651,7 +651,8 @@ def voice_turn(session: agent.Session, forced: str | None, confirm=None) -> None
         ui.ok("Nota guardada. La paso a tus notas en el cierre de esta noche.")
         return
     vault.append_kibo_log(f"Petición por voz {link}: {text[:140]}")
-    out = handle(text, session, forced)
+    with server.model_lock():
+        out = handle(text, session, forced)
     if out and ui.settings["speak"]:
         voice.speak(out)
 
@@ -728,7 +729,8 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
         ui.info("Habla; se corta solo al callar. Luego podrás corregir el texto antes de enviarlo.")
         voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
     elif cmd == "/plan":
-        out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
+        with server.model_lock():
+            out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
         session.remember(text, out)
     elif cmd in ("/mal", "/bien"):
         feedback(rest, "negative" if cmd == "/mal" else "positive")
@@ -741,12 +743,14 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
             ui.info("No hay candidatas marcadas.")
     elif cmd.startswith("/") and cmd[1:] in (names := skills_mod.slash_names()):
         mode = ui.MODEL_FORCE[ui.settings["model"]]
-        handle(rest.strip() or names[cmd[1:]], session, mode, force_skill=cmd[1:])
+        with server.model_lock():
+            handle(rest.strip() or names[cmd[1:]], session, mode, force_skill=cmd[1:])
     elif cmd.startswith("/"):
         ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
     else:
         mode, text = mention(text, ui.MODEL_FORCE[ui.settings["model"]])
-        out = handle(text, session, mode)
+        with server.model_lock():
+            out = handle(text, session, mode)
         if out and ui.settings["speak"]:
             from . import voice
             voice.speak(out)
