@@ -224,7 +224,7 @@ def stray_links(text: str, urls: list[str]) -> list[str]:
 def answer(text: str, model: str, seconds: float, changes: list[str] | None = None,
            warnings: list[str] | None = None, trace: list[str] | None = None, bad: list[str] | None = None,
            extra: str = "", urls: list[str] | None = None, keep_paths: bool = False) -> None:
-    if _sink:
+    if _sink is not None:
         return _sink.answer(text=text, model=model, seconds=seconds, changes=changes, warnings=warnings,
                             trace=trace, bad=bad, extra=extra, urls=urls, keep_paths=keep_paths)
     urls = list(urls or [])
@@ -269,38 +269,38 @@ def answer(text: str, model: str, seconds: float, changes: list[str] | None = No
 
 
 def info(msg: str) -> None:
-    if _sink:
+    if _sink is not None:
         return _sink.info(msg)
     console.print(f"  [dim]{msg}[/]")
 
 
 def warn(msg: str) -> None:
-    if _sink:
+    if _sink is not None:
         return _sink.warn(msg)
     console.print(f"  [yellow]⚠[/] {msg}")
 
 
 def error(msg: str) -> None:
-    if _sink:
+    if _sink is not None:
         return _sink.error(msg)
     console.print(f"  [red]✗[/] {msg}")
 
 
 def ok(msg: str) -> None:
-    if _sink:
+    if _sink is not None:
         return _sink.ok(msg)
     console.print(f"  [green]✓[/] {msg}")
 
 
 def step(i: int, n: int, text: str) -> None:  # noqa: D103
-    if _sink:
+    if _sink is not None:
         return _sink.step(i, n, text)
     console.print(f"\n  [{ACCENT}]{i}/{n}[/] [bold]{text}[/]")
 
 
 def panel(body: str, title: str = "", kind: str = "text", subtitle: str = "") -> None:
     """A framed block. kind: text | dim | diff. Title and subtitle may carry rich markup."""
-    if _sink:
+    if _sink is not None:
         return _sink.panel(body, title, kind)
     if kind == "diff":
         from rich.syntax import Syntax
@@ -313,13 +313,13 @@ def panel(body: str, title: str = "", kind: str = "text", subtitle: str = "") ->
 
 def say(text: str, style: str | None = None, pad: tuple[int, int] | None = None) -> None:
     """Print a line (rich markup). With `pad`, `text` is verbatim text with that padding and `style`."""
-    if _sink:
+    if _sink is not None:
         return _sink.say(text)
     console.print(Padding(Text(text, style=style or ""), pad) if pad else text)
 
 
 def clear() -> None:
-    if _sink:
+    if _sink is not None:
         return _sink.clear()
     console.clear()
 
@@ -330,14 +330,14 @@ def interactive() -> bool:
 
 def check_cancel() -> None:
     """With a sink: lets it raise when the user pressed stop. Terminal: nothing (Ctrl+C does it)."""
-    if _sink:
+    if _sink is not None:
         _sink.check_cancel()
 
 
 @contextmanager
 def thinking(msg: str = "Pensando…"):
     check_cancel()
-    if _sink:
+    if _sink is not None:
         with _sink.thinking(msg) as st:
             yield st
     else:
@@ -347,7 +347,7 @@ def thinking(msg: str = "Pensando…"):
 
 
 def ask(question: str, default: str = "", options: list[str] | None = None) -> str:
-    if _sink:
+    if _sink is not None:
         return _sink.ask(question, default, options)
     from rich.markup import escape
     try:  # escape: "[s/N]" would otherwise be read as a style tag and vanish
