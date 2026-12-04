@@ -86,10 +86,10 @@ def test_attachments(env, monkeypatch):
     d = chats.ROOT / "files" / chat.id
     d.mkdir(parents=True)
     (d / "a.txt").write_text("contenido de a")
-    runner.submit(chat.id, "lee", ["a.txt", "f.jpg"])
+    runner.submit(chat.id, "lee", ["a.txt"])
     wait()
     assert "[Adjunto: a.txt]\ncontenido de a" in seen[0]
-    assert any(e["type"] == "warn" and "fotos" in e["text"] for e in events)
+    assert not any(e["type"] == "warn" and "fotos" in e["text"] for e in events)
 
 
 def test_error_frees_runner(env, monkeypatch):
@@ -277,3 +277,107 @@ def test_stop_while_waiting_for_the_model_lock(env, monkeypatch, tmp_path):
     finally:
         child.kill()
         child.wait()
+
+
+@pytest.fixture
+def photo(env, monkeypatch):
+    """A chat with f.jpg and a.txt on disk; vision.answer and run_line record what they get."""
+    from kibo import vision
+    runner, events, wait = env
+    calls = {"vision": [], "line": []}
+
+    def answer(text, images, session):
+        calls["vision"].append((text, list(images)))
+        ui.answer("ok", "diario", 0.1)
+        session.remember(text, "ok")
+        session.images = [str(p) for p in images]
+        return "ok"
+    monkeypatch.setattr(vision, "answer", answer)
+    fake(monkeypatch, lambda text, session, folder, confirm=None: calls["line"].append(text) or session)
+    chat = chats.new("chat")
+    chats.save(chat)
+    d = chats.ROOT / "files" / chat.id
+    d.mkdir(parents=True)
+    (d / "f.jpg").write_bytes(b"jpg")
+    (d / "a.txt").write_text("contenido de a")
+    return runner, events, wait, chat, d, calls
+
+
+def test_image_turn_goes_to_vision(photo):
+    runner, events, wait, chat, d, calls = photo
+    runner.submit(chat.id, "¿qué es?", ["f.jpg", "a.txt"])
+    wait()
+    text, images = calls["vision"][0]
+    assert images == [d / "f.jpg"] and "[Adjunto: a.txt]" in text and calls["line"] == []
+    assert chats.load(chat.id).messages[-1]["text"] == "ok"
+
+
+def test_follow_up_reuses_last_image(photo):
+    runner, events, wait, chat, d, calls = photo
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    runner.submit(chat.id, "¿y el fondo?", [])
+    wait()
+    assert len(calls["vision"]) == 2 and [str(p) for p in calls["vision"][1][1]] == [str(d / "f.jpg")]
+
+
+def test_new_topic_leaves_vision(photo):
+    runner, events, wait, chat, d, calls = photo
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    runner.submit(chat.id, "cuéntame qué proyectos tengo abiertos ahora mismo", [])
+    wait()
+    assert calls["line"] == ["cuéntame qué proyectos tengo abiertos ahora mismo"]
+    assert runner._sessions[chat.id][0].images == []
+
+
+def test_command_never_goes_to_vision(photo):
+    runner, events, wait, chat, d, calls = photo
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    runner.submit(chat.id, "/estado", [])
+    wait()
+    assert calls["line"] == ["/estado"] and len(calls["vision"]) == 1
+
+
+def test_vision_bad_image_frees_runner(env, monkeypatch):
+    from kibo import vision
+    from kibo.config import Profile
+    runner, events, wait = env
+    monkeypatch.setattr(vision, "pick_profile",
+                        lambda: (Profile("diario", "mlx-community/Qwen3.5-9B-4bit", 7.1, 8192, ""), ""))
+    monkeypatch.setattr(vision.router, "wants_web", lambda text: "")
+    monkeypatch.setattr(vision.server, "ensure", lambda *a, **k: None)
+    chat = chats.new("chat")
+    chats.save(chat)
+    d = chats.ROOT / "files" / chat.id
+    d.mkdir(parents=True)
+    (d / "f.jpg").write_text("no es una foto")
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    assert any(e["type"] == "error" and "f.jpg" in e["text"] for e in events)
+    fake(monkeypatch, lambda text, session, folder, confirm=None: session)
+    runner.submit(chat.id, "hola", [])  # not Busy
+    wait()
+
+
+def test_photo_answer_is_spoken(photo, monkeypatch):
+    from kibo import voice
+    runner, events, wait, chat, d, calls = photo
+    spoken = []
+    monkeypatch.setattr(voice, "speak", lambda text: spoken.append(text))
+    monkeypatch.setitem(ui.settings, "speak", True)
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    assert spoken == ["ok"]
+
+
+def test_action_after_photo_goes_to_text(photo, monkeypatch):
+    from kibo import vision
+    runner, events, wait, chat, d, calls = photo
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    monkeypatch.setattr(vision, "stays_on_photo", lambda text, session: False)
+    runner.submit(chat.id, "guarda esto en una nota", [])
+    wait()
+    assert calls["line"] == ["guarda esto en una nota"] and len(calls["vision"]) == 1

@@ -1060,7 +1060,9 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
     if note:
         ui.info(note)
     label = ui.MODEL_LABEL.get(profile.name, profile.label)
-    loading = (server.current() or {}).get("model") != profile.model
+    cur = server.current() or {}
+    # the vision server may hold the same Qwen3.5 repo: a folder turn needs mlx_lm.server and its tools
+    loading = cur.get("model") != profile.model or cur.get("kind", "text") != "text"
     t0 = time.time()
     res, err = None, None
     with ui.thinking(f"Cargando {label}…" if loading else "Mirando la carpeta…") as st:
