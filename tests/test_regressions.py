@@ -381,3 +381,20 @@ def test_slash_skill_forces_it(monkeypatch):
     m.run_line("/daily-close hoy", agent.Session(), None)
     m.run_line("/daily-close", agent.Session(), None)
     assert seen == [("hoy", "daily-close"), ("Daily close", "daily-close")]
+
+
+def test_core_turn_after_photo_swaps_back_to_text_server(django, monkeypatch):
+    """Same Qwen3.5 repo on the vision server: Core skipped ensure() and ran its tools on mlx_vlm.server."""
+    from kibo import server
+    from kibo.config import PROFILES
+
+    class Broken:
+        def run_sync(self, *a, **k):
+            raise RuntimeError("stop here")
+    ensured = []
+    monkeypatch.setattr(server, "current", lambda: {"model": PROFILES["diario"].model, "kind": "vision"})
+    monkeypatch.setattr(server, "ensure", lambda p, timeout=300, vision=False: ensured.append((p.name, vision)))
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(django.folder, "agent_for", lambda p: Broken())
+    core.answer_one("¿qué hace views.py?", django, "diario")
+    assert ensured == [("diario", False)]

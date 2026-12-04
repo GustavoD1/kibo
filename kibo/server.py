@@ -126,13 +126,14 @@ def touch(busy: bool = False) -> None:
         STATE.write_text(json.dumps(cur))
 
 
-def watchdog() -> None:
-    """Runs detached: stops the server once it has been idle longer than its profile allows."""
+def watchdog(pid: int | None = None) -> None:
+    """Runs detached: stops the server once it has been idle longer than its profile allows.
+    Exits when its server `pid` was replaced: the new server has its own watchdog."""
     from .config import IDLE_MINUTES
     while True:
         time.sleep(30)
         cur = current()
-        if not cur:
+        if not cur or (pid is not None and cur.get("pid") != pid):
             return
         if cur.get("busy"):
             continue  # never unload in the middle of a request
@@ -164,7 +165,7 @@ def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None
                 "--decode-concurrency", "1", "--prompt-concurrency", "1", *kv]
     proc = subprocess.Popen(argv, stdout=open(LOG, "a"), stderr=subprocess.STDOUT, start_new_session=True)
     now = time.time()
-    dog = subprocess.Popen([str(PYTHON), "-c", "from kibo.server import watchdog; watchdog()"],
+    dog = subprocess.Popen([str(PYTHON), "-c", f"from kibo.server import watchdog; watchdog({proc.pid})"],
                            cwd=str(STATE_DIR.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            start_new_session=True)
     STATE.write_text(json.dumps({"pid": proc.pid, "model": profile.model, "profile": profile.name,
