@@ -1,0 +1,107 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from kibo.app import api, library
+from kibo.app.runner import Busy
+from kibo.config import VAULT
+
+T = "tok"
+H = {"Authorization": f"Bearer {T}"}
+
+
+class FakeRunner:
+    def __init__(self):
+        self.forgot = []
+
+    def submit(self, chat_id, text, files):
+        raise Busy()
+
+    def forget(self, chat_id):
+        self.forgot.append(chat_id)
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def fake():
+    return FakeRunner()
+
+
+@pytest.fixture
+def client(fake):
+    return TestClient(api.create_app(T, fake))
+
+
+def test_auth(client):
+    assert client.get("/api/status").status_code == 401
+    assert client.get("/api/status", headers={"Authorization": "Bearer x"}).status_code == 401
+    assert client.get("/").status_code == 200  # the static page needs no token
+    with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect("/api/events"):
+        pass
+    assert e.value.code == 4401
+
+
+def test_status(client):
+    r = client.get("/api/status", headers=H)
+    assert r.status_code == 200 and r.json()["version"]
+
+
+def test_bad_folder(client):
+    r = client.post("/api/chats", headers=H, json={"mode": "core", "folder": str(Path.home())})
+    assert r.status_code == 400 and "carpeta personal" in r.json()["detail"]
+
+
+def test_busy_and_delete(client, fake):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    assert client.post(f"/api/chats/{c['id']}/messages", headers=H, json={"text": "hola"}).status_code == 409
+    assert client.delete(f"/api/chats/{c['id']}", headers=H).status_code == 204
+    assert fake.forgot == [c["id"]]
+    assert client.get(f"/api/chats/{c['id']}", headers=H).status_code == 404
+
+
+def test_decide_outside(client):
+    r = client.post("/api/proposals/decide", headers=H, json={"file": "../AGENTS.md", "decision": "approve"})
+    assert r.status_code == 400
+
+
+def test_decide_inside():
+    p = VAULT / "propuestas" / "t-prop.md"
+    p.write_text("---\ntype: proposal\nkind: system\nstatus: pending\ncreated: 2026-12-01\napproved:\n---\n# Prueba\n")
+    try:
+        assert any(x["file"] == "propuestas/t-prop.md" for x in library.list_proposals())
+        library.decide("propuestas/t-prop.md", "approve", "vale")
+        text = p.read_text()
+        assert "status: approved" in text and "approved: 20" in text and "vale (desde la app)" in text
+    finally:
+        p.unlink()
+
+
+def test_add_skill(client):
+    d = {"name": "preparar-examen", "title": "Preparar examen", "summary": "Prepara un examen.", "trigger": "al pedirlo",
+         "keywords": ["preparar examen", "estudiar para"], "tools": ["search"], "weight": "routine",
+         "inputs": ["tema"], "steps": ["Buscar notas", "Resumir", "Preguntar"], "output": "Un resumen.", "never": ["Inventar"]}
+    path = VAULT / "sistema" / "skills" / "preparar-examen.md"
+    try:
+        r = client.post("/api/skills", headers=H, json=d)
+        assert r.status_code == 200, r.text
+        assert path.exists()
+        assert any(s["name"] == "preparar-examen" for s in client.get("/api/skills", headers=H).json()["mine"])
+        assert client.post("/api/skills", headers=H, json=d).status_code == 400
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_commands(client):
+    names = {c["name"]: c for c in client.get("/api/commands?folder=0", headers=H).json()}
+    assert "/plan" in names and names["/query-vault"]["kind"] == "skill"
+
+
+def test_events_fanout():
+    app = api.create_app(T)  # real Runner, only its emit is used
+    with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}") as ws:
+        app.state.emit({"type": "info", "turn": "t1"})
+        assert ws.receive_json() == {"type": "info", "turn": "t1"}
