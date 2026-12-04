@@ -1,0 +1,21 @@
+name: Idea or improvement
+description: Something Kibo should do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The task or problem, in your own words. English or Spanish are both fine.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What happens today
+      description: How you do it now, or where Kibo falls short.
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and RAM (optional)
+      placeholder: M1 Pro, 16 GB

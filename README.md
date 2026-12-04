@@ -180,6 +180,8 @@ Configured in `kibo.toml` under `[executors.<name>]`:
   `propuestas/`, your sources in `raw/` are never changed, and `privado/` does not exist for it.
 - **The web** is used to answer your questions; queries carry only the topic, never personal data.
 
+Found a way around any of this? Report it privately: see [SECURITY.md](SECURITY.md).
+
 ## Vault layout
 
 ```
@@ -205,7 +207,8 @@ uv tool install --python 3.13 --editable . --force   # use your checkout as the 
 ```
 
 The live tests need the models downloaded and nothing else using port 8080 (close any other `kibo` first). They
-run on a made-up sample folder (`tests/sample.py`) and never write to your vault.
+run on a made-up sample folder (`tests/sample.py`) and never write to your vault. How changes land (branches, pull
+requests, releases) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Platforms (roadmap)
 
