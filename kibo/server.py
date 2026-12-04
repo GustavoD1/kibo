@@ -84,6 +84,17 @@ def model_lock():
 
 def stop_mine_if_idle() -> None:
     """Stop the server this process started, unless some Kibo holds the model lock (then the watchdog will)."""
+    # flock is per open file, so our own model_lock would look busy below. The guard is held while waiting for
+    # another Kibo, so outside it a set _lock_file means we really hold the lock. A timeout, not a block: a
+    # cancelled wait leaves within 0.2 s; if the guard stays busy, fall through to the flock test.
+    if _lock_guard.acquire(timeout=1):
+        try:
+            mine = _lock_file is not None
+        finally:
+            _lock_guard.release()
+        if mine:
+            stop(only_mine=True)
+            return
     STATE_DIR.mkdir(exist_ok=True)
     with open(STATE_DIR / "model.lock", "w") as f:  # closing releases the flock
         try:
