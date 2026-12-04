@@ -82,7 +82,7 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
         choice = ui.ask(question, "n")
         if choice not in ("v", "ver"):
             break
-        ui.console.print(ui.Padding(ui.Text(brief.text, style="dim"), (1, 4)))
+        ui.say(brief.text, "dim", (1, 4))
     if choice in ("s", "si", "sí", "y") and auto and left > 0:
         return _external_answer(auto, text, brief, "delegado")
     if choice == "m" and hand:
@@ -128,11 +128,9 @@ def create_skill_flow(text: str) -> None:
             agent.log(text, f"Delegated skill draft to {ext.name}", [ext.name], "ok", ext.name,
                       delegate.tokens(text) + 2000)
         errs = skills.validate(draft)
-        ui.console.print(ui.Panel(ui.Text(skills.render(draft), style="dim"),
-                                  title=f"[bold]{draft.title}[/] [dim]· se guardará como skill[/]",
-                                  subtitle=f"[dim]se activa con: {', '.join(draft.keywords)}[/]",
-                                  border_style=ui.ACCENT, padding=(1, 2)))
-        ui.console.print(f"  {draft.summary}")
+        ui.panel(skills.render(draft), f"[bold]{draft.title}[/] [dim]· se guardará como skill[/]", "dim",
+                 subtitle=f"[dim]se activa con: {', '.join(draft.keywords)}[/]")
+        ui.say(f"  {draft.summary}")
         if "web_search" in draft.tools:
             ui.info("🌐 Esta skill podrá buscar en internet (solo el tema de tu petición, nunca datos personales).")
         for e in errs:
@@ -155,9 +153,8 @@ YES = ("s", "si", "sí", "y")
 
 
 def _show_plan(plan, title: str) -> None:
-    ui.console.print(ui.Panel(ui.Text(plans.summary(plan)), title=f"[bold]{title}[/]",
-                              subtitle=f"[dim]planificado por {plans.label(plan.planner)}[/]",
-                              border_style=ui.ACCENT, padding=(1, 2)))
+    ui.panel(plans.summary(plan), f"[bold]{title}[/]",
+             subtitle=f"[dim]planificado por {plans.label(plan.planner)}[/]")
 
 
 def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", context: str = ""):
@@ -227,7 +224,7 @@ def resume_plan(session: agent.Session) -> str | None:
     rel = open_[0]
     if len(open_) > 1:
         for k, r in enumerate(open_[:9], 1):
-            ui.console.print(f"  {k}. {ui.human(r)}")
+            ui.say(f"  {k}. {ui.human(r)}")
         k = ui.ask("¿Cuál retomo?  (número, por defecto 1)", "1")
         rel = open_[int(k) - 1] if k.isdigit() and 1 <= int(k) <= len(open_[:9]) else rel
     plan = plans.load(rel)
@@ -293,7 +290,7 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
             continue
         who = plans.label(s.owner)
         ui.step(i + 1, len(plan.steps), f"{s.title} → {who}")
-        ui.console.print(f"      [dim]{s.guide}[/]")
+        ui.say(f"      [dim]{s.guide}[/]")
         if s.owner == plans.OWNER:
             ui.info("Esto te toca a ti: lo dejo apuntado en el plan.")
             plans.decide(plan, i, "owner", why="asignado al owner")
@@ -309,8 +306,7 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
             if choice != "v" or s.owner == plans.LOCAL:
                 break
             try:
-                ui.console.print(ui.Padding(ui.Text(plans.briefing(plan, i, *_folder_files(plans.task(s), session))
-                                                    .text, style="dim"), (1, 4)))
+                ui.say(plans.briefing(plan, i, *_folder_files(plans.task(s), session)).text, "dim", (1, 4))
             except Exception as exc:  # noqa: BLE001
                 ui.error(f"No hay briefing: {exc}")
         if choice == "p":
@@ -400,9 +396,8 @@ def manual_prompt(ex: "executors.Executor", text: str, session: agent.Session | 
             ui.error(f"No preparo el briefing: {exc}")
             return
     path = delegate.write_manual(brief, ex.name)
-    ui.console.print(ui.Panel(ui.Text(brief.text), title=f"[bold]Prompt para {ex.label}[/]",
-                              subtitle=f"[dim]~{brief.tokens_est} tokens · nada privado[/]",
-                              border_style=ui.ACCENT, padding=(1, 2)))
+    ui.panel(brief.text, f"[bold]Prompt para {ex.label}[/]",
+             subtitle=f"[dim]~{brief.tokens_est} tokens · nada privado[/]")
     copied = _copy(brief.text)
     ui.ok((f"Copiado al portapapeles: pégalo en {ex.label}. " if copied else f"Pégalo en {ex.label}. ")
           + "Si quieres que lo guarde en tus notas, deja su respuesta en raw/inbox/ y la proceso esta noche.")
@@ -622,7 +617,7 @@ def voice_turn(session: agent.Session, forced: str | None, confirm=None) -> None
             ui.info("No he entendido nada. Prueba otra vez (Ctrl+R).")
             return
         if not confirm:
-            ui.console.print(f"  [dim]🎙[/] [italic]{text}[/]")
+            ui.say(f"  [dim]🎙[/] [italic]{text}[/]")
             break
         ui.info("Enter enviar · Ctrl+R seguir hablando · edita si quieres · Esc cancelar")
         try:
@@ -771,12 +766,12 @@ def chat(forced: str | None, folder=None) -> int:
             elif cmd == "/callar":
                 _stop_voice()
             elif cmd == "/limpiar":
-                ui.console.clear()
+                ui.clear()
             elif cmd == "/nuevo":
                 session = agent.Session(folder=folder)
                 ui.info("Conversación nueva: lo de antes ya no lo tengo en cuenta (tus notas siguen ahí).")
             elif cmd == "/contexto" and folder:
-                ui.console.print(ui.Padding(ui.Text(folder.overview, style="dim"), (1, 2)))
+                ui.say(folder.overview, "dim", (1, 2))
             elif cmd == "/deshacer" and folder:
                 from . import edits
                 done = edits.undo(folder.ws)
@@ -788,7 +783,7 @@ def chat(forced: str | None, folder=None) -> int:
             elif cmd == "/arbol" and folder:
                 from . import core
                 try:
-                    ui.console.print(ui.Padding(ui.Text(folder.ws.tree(rest.strip() or ".", 3)), (1, 2)))
+                    ui.say(folder.ws.tree(rest.strip() or ".", 3), pad=(1, 2))
                 except core.Refused as exc:
                     ui.warn(str(exc))
             elif cmd == "/voz":
@@ -816,7 +811,7 @@ def chat(forced: str | None, folder=None) -> int:
                     voice.speak(out)
         except KeyboardInterrupt:
             _stop_voice()
-            ui.console.print()
+            ui.say("")
             ui.info("Cancelado. (Ctrl+C corta lo que esté haciendo; Ctrl+D o /salir para cerrar Kibo)")
     _stop_voice()
     ui.info("Hasta luego.")
