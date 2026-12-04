@@ -49,7 +49,7 @@ def test_lock_released_on_exception(tmp_path, monkeypatch):
             raise KeyboardInterrupt
     except KeyboardInterrupt:
         pass
-    assert server._lock_depth == 0
+    assert server._lock_holders == [] and server._lock_file is None
     with server.model_lock():
         pass
 

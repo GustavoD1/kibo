@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from kibo import server
 from kibo.app import api, library
 from kibo.app.runner import Busy
 from kibo.config import VAULT
@@ -23,6 +24,9 @@ class FakeRunner:
         self.forgot.append(chat_id)
 
     def stop(self):
+        pass
+
+    def join(self, timeout):
         pass
 
 
@@ -57,7 +61,8 @@ def test_bad_folder(client):
 
 def test_busy_and_delete(client, fake):
     c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
-    assert client.post(f"/api/chats/{c['id']}/messages", headers=H, json={"text": "hola"}).status_code == 409
+    r = client.post(f"/api/chats/{c['id']}/messages", headers=H, json={"text": "hola"})
+    assert r.status_code == 409 and r.json()["detail"] == "Kibo está ocupado con otra respuesta"
     assert client.delete(f"/api/chats/{c['id']}", headers=H).status_code == 204
     assert fake.forgot == [c["id"]]
     assert client.get(f"/api/chats/{c['id']}", headers=H).status_code == 404
@@ -117,3 +122,47 @@ def test_upload_too_big(client, monkeypatch):
 def test_core_needs_folder(client):
     r = client.post("/api/chats", headers=H, json={"mode": "core"})
     assert r.status_code == 400 and "Elige una carpeta" in r.json()["detail"]
+
+
+def test_decide_twice_is_refused():
+    p = VAULT / "propuestas" / "t-prop2.md"
+    p.write_text("---\ntype: proposal\nkind: system\nstatus: pending\ncreated: 2026-12-01\napproved:\n---\n# Prueba\n")
+    try:
+        library.decide("propuestas/t-prop2.md", "approve", "vale")
+        with pytest.raises(ValueError, match="ya está decidida"):
+            library.decide("propuestas/t-prop2.md", "reject", "no")
+        assert p.read_text().count("## Decision") == 1 and "status: approved" in p.read_text()
+    finally:
+        p.unlink()
+
+
+def test_docs_are_off(client):
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert client.get(path).status_code == 404
+
+
+def test_feedback_reports_outcome(client, monkeypatch):
+    from kibo import __main__ as main
+    r = client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "mal", "text": " "})
+    assert r.status_code == 400 and r.json()["detail"] == "Dime qué cambiar"
+    assert client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "bien"}).status_code == 400
+    monkeypatch.setattr(main, "VAULT", Path("/nonexistent"))  # no action log today: nothing to attach it to
+    r = client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "mal", "text": "más corto"})
+    assert r.json() == {"ok": False, "message": "No hay ninguna respuesta de hoy a la que asociar el comentario."}
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_shutdown_stops_the_model_server_only_when_idle(fake, monkeypatch, tmp_path, busy):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    calls = []
+    monkeypatch.setattr(server, "stop", lambda only_mine=False: calls.append(only_mine))
+    held = open(tmp_path / "model.lock", "w")
+    if busy:  # another Kibo (the terminal) is answering with the model
+        import fcntl
+        fcntl.flock(held, fcntl.LOCK_EX)
+    try:
+        with TestClient(api.create_app(T, fake)):
+            pass
+    finally:
+        held.close()
+    assert calls == ([] if busy else [True])

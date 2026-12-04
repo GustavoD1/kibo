@@ -132,6 +132,7 @@ def serve(args: list[str]) -> int:
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", int(args[args.index("--port") + 1]) if "--port" in args else 0))
     port = sock.getsockname()[1]
+    sock.listen(128)  # before the JSON line: a client that connects right away is queued, not refused
     token = secrets.token_urlsafe(32)
     app = create_app(token)
     print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)

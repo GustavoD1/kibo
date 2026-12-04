@@ -34,23 +34,26 @@ def status() -> None:
     ui.status_table(memory.available_gb(), npu.available(), server.current(), PROFILES, SAFETY_GB)
 
 
-def feedback(text: str, sentiment: str) -> None:
-    """Attach the owner's correction or approval to Kibo's last action (learning-loop signal)."""
+def record_feedback(text: str, sentiment: str) -> tuple[bool, str]:
+    """Attach the owner's correction or approval to Kibo's last action (learning-loop signal): (recorded, message)."""
     from vaultlib import today_str
     if not text.strip():
-        ui.warn("Dime qué cambiar: /mal <qué hice mal>")
-        return
+        return False, "Dime qué cambiar: /mal <qué hice mal>"
     log = VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
     rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
     lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"  # owner's turns, folder too
                     and (not r.get("request", "").startswith("[") or r["request"].startswith("[core:"))), None)
     if not lastrow:
-        ui.warn("No hay ninguna respuesta de hoy a la que asociar el comentario.")
-        return
+        return False, "No hay ninguna respuesta de hoy a la que asociar el comentario."
     subprocess.run([sys.executable, str(TOOLS_DIR / "log_action.py"), "feedback", "--ref", lastrow["ts"],
                     "--text", text, "--sentiment", sentiment], cwd=VAULT, check=True, capture_output=True)
-    ui.ok("Anotado. Lo tendré en cuenta en el cierre de esta noche." if sentiment == "negative"
-          else "¡Gracias! Lo guardo como buen ejemplo.")
+    return True, ("Anotado. Lo tendré en cuenta en el cierre de esta noche." if sentiment == "negative"
+                  else "¡Gracias! Lo guardo como buen ejemplo.")
+
+
+def feedback(text: str, sentiment: str) -> None:
+    ok, msg = record_feedback(text, sentiment)
+    (ui.ok if ok else ui.warn)(msg)
 
 
 def offer_delegation(text: str, kind: str, session: agent.Session | None = None) -> str | None:
@@ -671,7 +674,7 @@ def _stop_voice() -> None:
 
 def commands_app(folder, with_skills: bool = True) -> dict[str, str]:
     """Slash commands that make sense in the app: the terminal-only ones are out, folder ones in when there is a folder."""
-    cmds = {k: v for k, v in ui.COMMANDS.items() if k not in ("/salir", "/ayuda", "/limpiar")}
+    cmds = {k: v for k, v in ui.COMMANDS.items() if k not in ("/salir", "/ayuda", "/limpiar", "/modelo")}
     if folder:
         from . import core
         cmds = {**core.COMMANDS, **cmds}
