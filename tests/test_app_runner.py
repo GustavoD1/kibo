@@ -184,3 +184,40 @@ def test_deleted_chat_stays_deleted(env, monkeypatch):
     wait()
     with pytest.raises(KeyError):
         chats.load(chat.id)
+
+
+def test_stop_injected_at_body_exit(env, monkeypatch):
+    runner, events, wait = env
+    fake(monkeypatch, lambda text, session, folder, confirm=None: session)
+    chat = mkchat()
+
+    def local(frame, event, arg):
+        if event == "return":
+            runner.stop()  # from the worker itself: the interrupt is pending exactly as the body ends
+        return local
+
+    def tracer(frame, event, arg):
+        c = frame.f_code
+        return local if c.co_name == "<lambda>" and c.co_filename.endswith("runner.py") else None
+    threading.settrace(tracer)
+    try:
+        for _ in range(20):
+            runner.submit(chat.id, "t", [])
+            wait()
+    finally:
+        threading.settrace(None)
+    assert sum(e["type"] == "done" for e in events) == 20
+    assert ui._sink is None
+    runner.submit(chat.id, "t", [])
+    wait()
+
+
+def test_save_failure_is_reported(env, monkeypatch):
+    runner, events, wait = env
+    fake(monkeypatch, lambda text, session, folder, confirm=None: session)
+    chat = mkchat()
+    real = chats.save
+    monkeypatch.setattr(chats, "save", lambda c: (_ for _ in ()).throw(OSError("disco lleno")) if len(c.messages) > 1 else real(c))
+    runner.submit(chat.id, "t", [])
+    wait()
+    assert any(e["type"] == "error" and "guardar" in e["text"] for e in events)
