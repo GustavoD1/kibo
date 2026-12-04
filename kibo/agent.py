@@ -69,6 +69,7 @@ class Session:
     folder: object = None             # core.Folder when the chat works inside a folder (Kibo Core)
     core_msgs: list | None = None     # last folder run incl. what it read, so follow-ups see the same files
     last_web: bool = False            # the last answer used the internet: a short follow-up searches again
+    images: list = field(default_factory=list)  # paths of the last image turn: follow-ups see them again
 
     def remember(self, question: str, answer: str | None) -> None:
         if answer:
