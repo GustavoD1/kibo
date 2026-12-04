@@ -73,13 +73,16 @@ class RecordingSink:
             return self.reply if name == "ask" else None
         return call
 
+    def update(self, msg):
+        self.calls.append(("thinking_update", (msg,), {}))
+
     def thinking(self, msg):
         from contextlib import contextmanager
 
         @contextmanager
         def cm():
             self.calls.append(("thinking", (msg,), {}))
-            yield
+            yield self
         return cm()
 
 

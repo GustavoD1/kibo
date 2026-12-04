@@ -221,12 +221,10 @@ def stray_links(text: str, urls: list[str]) -> list[str]:
     return [u for u in dict.fromkeys(found) if not any(u.startswith(x.rstrip("/")) or x.startswith(u) for x in urls)]
 
 
-def answer(text: str, model: str, seconds: float, changes: list[str] | None = None,
-           warnings: list[str] | None = None, trace: list[str] | None = None, bad: list[str] | None = None,
-           extra: str = "", urls: list[str] | None = None, keep_paths: bool = False) -> None:
-    if _sink is not None:
-        return _sink.answer(text=text, model=model, seconds=seconds, changes=changes, warnings=warnings,
-                            trace=trace, bad=bad, extra=extra, urls=urls, keep_paths=keep_paths)
+def prepare_answer(text: str, model: str, changes: list[str] | None, warnings: list[str] | None,
+                   trace: list[str] | None, bad: list[str] | None, urls: list[str] | None,
+                   keep_paths: bool) -> tuple[str, list[str], list[str], list[str], list[str]]:
+    """The cleaning shared by the terminal and the app: (body, sources, urls, warnings, trace). Updates `last`."""
     urls = list(urls or [])
     text = _url_links(text, urls)  # [[https://…]] (note-style citation of a web page) → [n]
     if bad:
@@ -237,6 +235,23 @@ def answer(text: str, model: str, seconds: float, changes: list[str] | None = No
     body, sources = clean(drop_disclaimer(text), keep_paths)
     body, sources = web_refs(body, sources, urls or [])
     last.sources, last.changes, last.trace = sources or urls, changes or [], trace or []  # /fuentes: pages read
+    if model not in EXECUTORS and FAKE_DELEGATION.search(text):
+        warnings = [*(warnings or []), "Esto lo ha escrito un modelo local: no se ha enviado nada a otra IA. "
+                    "Para enviarlo di «pídele a Claude que…» o elige el modelo con /modelo."]
+    stray = [] if model in EXECUTORS else stray_links(text, urls)
+    if stray:
+        warnings = [*(warnings or []), ("No he buscado en internet para esto: " if not urls else
+                    "Estos enlaces no salen de la búsqueda: ") + ", ".join(stray[:3]) + " puede(n) ser inventado(s)."]
+    return body, sources, urls, list(warnings or []), list(trace or [])
+
+
+def answer(text: str, model: str, seconds: float, changes: list[str] | None = None,
+           warnings: list[str] | None = None, trace: list[str] | None = None, bad: list[str] | None = None,
+           extra: str = "", urls: list[str] | None = None, keep_paths: bool = False) -> None:
+    if _sink is not None:
+        return _sink.answer(text=text, model=model, seconds=seconds, changes=changes, warnings=warnings,
+                            trace=trace, bad=bad, extra=extra, urls=urls, keep_paths=keep_paths)
+    body, sources, urls, warnings, trace = prepare_answer(text, model, changes, warnings, trace, bad, urls, keep_paths)
     console.print()
     console.print(Padding(Markdown(body), (0, 2)))
     foot = Text()
@@ -255,13 +270,6 @@ def answer(text: str, model: str, seconds: float, changes: list[str] | None = No
     if ch:
         foot.append(f" · {ch}", style="dim")
     console.print(foot)
-    if model not in EXECUTORS and FAKE_DELEGATION.search(text):
-        warnings = [*(warnings or []), "Esto lo ha escrito un modelo local: no se ha enviado nada a otra IA. "
-                    "Para enviarlo di «pídele a Claude que…» o elige el modelo con /modelo."]
-    stray = [] if model in EXECUTORS else stray_links(text, urls)
-    if stray:
-        warnings = [*(warnings or []), ("No he buscado en internet para esto: " if not urls else
-                    "Estos enlaces no salen de la búsqueda: ") + ", ".join(stray[:3]) + " puede(n) ser inventado(s)."]
     for w in warnings or []:
         console.print(f"  [yellow]⚠[/] [dim]{w}[/]")
     if settings["details"] and trace:
