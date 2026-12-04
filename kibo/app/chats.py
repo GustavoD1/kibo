@@ -75,7 +75,12 @@ def _find(chat_id: str):
 
 
 def load(chat_id: str) -> Chat:
-    return Chat(**json.loads(_find(chat_id).read_text(encoding="utf-8")))
+    path = _find(chat_id)
+    try:
+        return Chat(**json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        log.warning("chat corrupto: %s", path)
+        raise KeyError(chat_id) from None
 
 
 def list_chats(mode: str) -> list[dict]:
