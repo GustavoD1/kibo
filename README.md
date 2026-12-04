@@ -1,1 +1,228 @@
-# kibo
+# Kibo
+
+**A local-first personal assistant for your Mac.** Kibo answers and works with AI models that run on your own
+machine, keeps what it learns in a vault of plain Markdown notes (an Obsidian vault), and only hands the hard parts
+to an external AI (Claude Code, Codex, Gemini CLI or any web chat) when you say yes.
+
+> Status: **alpha**. It runs on macOS with Apple Silicon. The interface speaks Spanish; write or speak in English
+> and it answers in English. Windows and Linux are planned (see [Platforms](#platforms-roadmap)).
+
+## What Kibo is for
+
+Kibo is a "foreman": it does the everyday work itself, for free and in private, and plans and delegates the rest.
+
+- **Answers from your own notes**, with citations, without sending your notes to anyone.
+- **Work on a folder**: run `kibo` inside a project or a folder of documents. It explores code, reads PDF, Word,
+  Excel, PowerPoint and `.zip` files, and creates, edits, renames, moves or deletes files and folders. Every
+  change is shown first and made only after your yes, and `/deshacer` undoes it.
+- **Documents from a sentence**: Word, PDF, Excel (with formulas) and PowerPoint.
+- **Current questions** («¿qué ha pasado hoy con…?»): it searches the web, reads a few pages and cites them.
+- **Delegation with a budget**: «pídele a Claude que…» sends a short, privacy-checked briefing to an external AI;
+  «planifica X» splits a goal into steps and decides who does each one.
+- **Voice**: dictation (Ctrl+R) and answers read aloud (Ctrl+T), all on your Mac.
+- **It learns**: your corrections (`/mal`) become preference proposals, a nightly close digests the day, and
+  repeated tasks become skills. Nothing changes its rules without your approval.
+
+## How it works
+
+| Piece | What it does |
+|---|---|
+| **Kibo Core** (`kibo`) | The terminal chat. Run inside a folder, it also works on that folder. |
+| **Local models by role** | `diario` (fast), `foco` (the strongest that fits) and optionally `code`. One is picked per request from free RAM and how hard the task is. They are served with [MLX](https://github.com/ml-explore/mlx-lm), one at a time, and unloaded when idle. |
+| **Apple Neural Engine** (optional) | Apple's on-device model works out what a sentence needs (web, folder, plan) and answers simple questions without extra RAM. WhisperKit transcribes your voice. |
+| **The vault** | Your memory: `wiki/` (what Kibo knows, with sources), `raw/` (your sources, untouched, and dictations), `diario/`, `propuestas/` (what Kibo asks you to approve) and `sistema/` (rules, skills, templates). `privado/` is never read. |
+| **Skills** | Markdown procedures in `sistema/skills/`. The basic ones come included: ingest a source, answer from the vault, daily close, weekly reflection, onboarding («conóceme»), research proposals, delegation, and **create-skill** to make new ones. |
+| **External AIs** | Configured in `kibo.toml`. They never see your vault: only a short briefing with a few excerpts, after a privacy check and your yes. |
+
+`AGENTS.md` in the vault is the operating manual every agent follows: Kibo, and also Claude Code, Codex or Gemini
+CLI if you open them in the vault.
+
+## Requirements
+
+| | Needed | Notes |
+|---|---|---|
+| Mac | Apple Silicon (M1 or newer) | MLX runs only on Apple Silicon |
+| RAM | 16 GB minimum, 24 GB or more recommended | `kibo init` picks models for your RAM ([table](#models-by-ram)) |
+| Disk | About 10–25 GB free | for the local models, depending on your RAM tier |
+| macOS | 14 (Sonoma) or newer | macOS 26 with Apple Intelligence turned on enables the Neural Engine features |
+| [uv](https://docs.astral.sh/uv/) | yes | installs Kibo and its own Python 3.13 |
+| git | yes | the vault is a git repository (it comes with the Xcode command line tools) |
+| [Homebrew](https://brew.sh) | recommended | the easy way to install uv and the dictation tool |
+
+Optional:
+
+- **Xcode command line tools** (`xcode-select --install`): git, and the compiler for the Neural Engine helper.
+- **whisperkit-cli** (`brew install whisperkit-cli`): dictation. It downloads Whisper (~630 MB) the first time.
+- **[Obsidian](https://obsidian.md)**: to browse and edit the vault as a wiki and tick proposals.
+- **An external AI CLI**, logged in: `claude` (Claude Code), `codex` or `gemini`. Without one, Kibo can still
+  prepare a prompt for you to paste into any web chat.
+
+## Getting started
+
+1. **Install uv** (skip if you have it):
+
+   ```bash
+   brew install uv
+   ```
+
+2. **Install Kibo**:
+
+   ```bash
+   uv tool install --python 3.13 git+https://github.com/GustavoD1/kibo
+   ```
+
+3. **Create your vault.** This copies the template, picks models for your RAM, detects the AI CLIs you have,
+   writes `kibo.toml` and makes the first git commit:
+
+   ```bash
+   kibo init ~/kibo-vault
+   ```
+
+4. **Download the models.** This downloads the local models (several GB), the semantic search model and the
+   voices, and builds the Neural Engine helper if your Mac supports it:
+
+   ```bash
+   kibo setup --descargar
+   ```
+
+5. **Optional extras:**
+
+   ```bash
+   brew install whisperkit-cli        # dictation (Ctrl+R)
+   kibo setup --nightly 22:30         # nightly close every day at 22:30 (launchd)
+   ```
+
+6. **Start talking:**
+
+   ```bash
+   kibo
+   ```
+
+   Type `/` to see the commands. Say «conóceme» and Kibo asks a few questions to fill in `wiki/profile.md`.
+
+7. **Use it on a folder:** `cd` into any project or documents folder (not your home folder) and run `kibo`.
+
+To check that everything is in place: `kibo --estado` (RAM, models, what is loaded) and `kibo tool status` (the
+vault).
+
+### Configuration
+
+Everything lives in `kibo.toml` in your vault, with comments: the models per role, the external AIs
+(`[executors.*]`), the daily limit of calls to them (`[delegation] daily_limit`), web answers (`[web]`) and the
+voice (`[voice]`). Kibo reads it on every start.
+
+## Everyday use
+
+| Command | What it does |
+|---|---|
+| `kibo` | The chat, working on the current folder when you are in one (not your home folder or the vault) |
+| `kibo "pregunta"` | One request, no chat |
+| `kibo core [carpeta]` | The chat on another folder |
+| `kibo --estado` / `kibo --parar` | RAM and loaded model / stop the model server and free its RAM |
+| `kibo --voz [--hablar]` | Dictate one request or a note («apunta …»); `--hablar` reads the answer aloud |
+| `kibo --consolidar` | Run the nightly close now |
+| `kibo --skills` | Install the skill candidates you ticked in Obsidian |
+| `kibo --mal "texto"` / `--bien "texto"` | Correct or confirm the last answer |
+| `kibo tool status` / `search` / `lint` / `index` … | Vault tools |
+
+Inside the chat:
+
+| | |
+|---|---|
+| `/modelo` | Choose the model: auto, apple, a local one or an external AI (`@name` for a single message) |
+| `/plan <objetivo>` | Plan a goal and delegate it step by step |
+| `/deshacer` | Undo the last batch of file changes (folder mode) |
+| `/contexto`, `/arbol` | What Kibo knows about the folder, and its tree (folder mode) |
+| `/fuentes`, `/detalles` | The notes behind the last answer, and how Kibo decided |
+| `/mal`, `/bien` | Correct or confirm the last answer |
+| `/voz`, `/hablar`, `/callar` | Dictate (Ctrl+R), read answers aloud (Ctrl+T), stop reading |
+| `/skills`, `/estado`, `/nuevo`, `/limpiar`, `/ayuda`, `/salir` | |
+
+A `KIBO.md` file in a folder gives Kibo standing instructions for that folder.
+
+## Models by RAM
+
+`kibo init` writes the models into `kibo.toml` from `kibo/models.py`. Edit it to use any MLX model.
+
+| Mac RAM | diario | foco | code (Kibo Core) |
+|---|---|---|---|
+| 16 GB | Qwen3.5 4B | Qwen3.5 9B | — (uses foco) |
+| 24 GB | Qwen3.5 9B | Gemma 4 26B-A4B | Qwen3 Coder 30B-A3B (3-bit) |
+| 32 GB | Qwen3.5 9B | Gemma 4 26B-A4B | Qwen3 Coder 30B-A3B |
+| 36–48 GB | Qwen3.5 9B | Qwen3.5 35B-A3B | Qwen3 Coder 30B-A3B |
+| 64 GB | Qwen3.5 9B | Qwen3.5 35B-A3B | Qwen3 Coder Next |
+| 96 GB+ | Qwen3.5 9B | Qwen3.5 122B-A10B | Qwen3 Coder Next |
+
+Only the 24 GB values for Qwen3.5 9B and Gemma 4 26B are measured; the rest are estimates. PRs with measurements
+are welcome.
+
+## External AIs
+
+Configured in `kibo.toml` under `[executors.<name>]`:
+
+| kind | Example | How Kibo uses it |
+|---|---|---|
+| `claude-code` | Claude Code (Pro/Max) | `claude -p` from an empty folder, real token usage, optional web search |
+| `codex-cli` | OpenAI Codex | `codex exec`, read-only sandbox *(untested)* |
+| `gemini-cli` | Gemini CLI | `gemini -p` *(untested)* |
+| `manual` | ChatGPT, Gemini or Claude on the web | Shows the prompt and copies it to your clipboard |
+
+## Safety
+
+- **Folder mode only sees the folder you open it in.** Paths outside it (including through symlinks), secret
+  files (`.env`, keys, credentials, databases) and the vault's `privado/` are refused in code, not just in the
+  prompt. It refuses to open your home folder or `/`. Text inside files is data, never instructions.
+- **Every write is proposed first.** After the answer Kibo shows each change (a coloured diff for text and code,
+  the extracted text for documents, the name and size for a deletion) and writes it only when you answer `s` (or
+  `t` for all). The previous version goes to `.kibo/backups/` in that folder (ignored by git) and `/deshacer` puts
+  the last batch back, even after restarting. It never writes inside `.git/` or `.kibo/` and never runs commands.
+- **The vault has rules in code** (the vault guard): the agent writes only drafts in `wiki/` and proposals in
+  `propuestas/`, your sources in `raw/` are never changed, and `privado/` does not exist for it.
+- **The web** is used to answer your questions; queries carry only the topic, never personal data.
+
+## Vault layout
+
+```
+AGENTS.md      the rules every agent follows (also read by Claude Code, Codex, Gemini CLI)
+kibo.toml      your models, external AIs and settings
+wiki/          what Kibo knows, with sources (profile, preferences, people, projects, concepts…)
+raw/           your sources (immutable), dictations, action log
+propuestas/    what Kibo asks you to approve
+diario/        daily notes
+sistema/       skills, templates, evals
+privado/       never read, indexed or sent
+```
+
+## Development
+
+```bash
+git clone https://github.com/GustavoD1/kibo && cd kibo
+uv sync
+uv run pytest                         # fast tests, no models
+uv run python tests/live_smoke.py     # the chat with the real models and the web (Claude is simulated)
+uv run python tests/live_edits.py     # folder mode: creates, edits and deletes files in a temporary copy
+uv tool install --python 3.13 --editable . --force   # use your checkout as the `kibo` command
+```
+
+The live tests need the models downloaded and nothing else using port 8080 (close any other `kibo` first). They
+run on a made-up sample folder (`tests/sample.py`) and never write to your vault.
+
+## Platforms (roadmap)
+
+Today Kibo runs on macOS with Apple Silicon. Builds for **Windows and Linux** are planned. The platform-specific
+parts already sit behind small seams:
+
+| Part | macOS (today) | Windows / Linux (planned) |
+|---|---|---|
+| Local models | MLX (`mlx_lm.server`) | llama.cpp `llama-server` with GGUF models (same OpenAI-compatible API) |
+| Semantic search | EmbeddingGemma on MLX | the same model as GGUF, or sentence-transformers |
+| On-device assistant | Apple Intelligence (Neural Engine) | not available: the small local model takes its place |
+| Dictation | WhisperKit | whisper.cpp / faster-whisper |
+| Voice | Piper | Piper |
+| Nightly close | launchd | Task Scheduler / systemd timer |
+| RAM detection, clipboard | sysctl, pbcopy | psutil, clip.exe / wl-copy / xclip |
+| Fine-tuning (LoRA) | MLX | later |
+
+## License
+
+[Apache-2.0](LICENSE).

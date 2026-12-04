@@ -1,0 +1,151 @@
+"""Tier 0 on the Neural Engine: Apple's on-device foundation model (FoundationModels, via tools/afm/afm).
+
+Why: the weights are managed by macOS (Apple Intelligence), so using it costs Kibo ~20 MB instead of
+loading Qwen (~5.5 GB) or Gemma (~14.5 GB). Used only for small, read-only jobs:
+- classify a request's weight (routine/complex) when the keyword router is unsure;
+- answer simple vault questions from retrieved excerpts (no tools, no writes);
+- short recaps (nightly consolidation).
+Anything it cannot do well falls back to the MLX profiles.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from functools import lru_cache
+
+from . import lang
+from .config import TOOLS_DIR
+
+from .config import DATA_DIR  # noqa: E402
+
+AFM = DATA_DIR / "bin" / "afm"  # built by `kibo setup` from native/afm/afm.swift
+NOT_FOUND = "NO_CONSTA"
+MAX_CONTEXT_CHARS = 6000
+STRONG_MATCH = 0.45  # top-note similarity needed before the small Apple model may answer on its own  # the system model has a ~4K-token window
+
+
+@lru_cache(maxsize=1)
+def available() -> bool:
+    if not AFM.exists():
+        return False
+    try:
+        out = subprocess.run([str(AFM), "--check"], capture_output=True, text=True, timeout=10).stdout
+        return out.strip() == "available"
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def ask(text: str, instructions: str, timeout: float = 60) -> str:
+    proc = subprocess.run([str(AFM), "--instructions", instructions], input=text, capture_output=True,
+                          text=True, timeout=timeout)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip() or "afm failed")
+    return proc.stdout.strip()
+
+
+WEB_INSTRUCTIONS = """Decide whether a question can only be answered well with up-to-date information from the \
+internet. Answer WEB only when the answer depends on what is happening now or changed recently: news, recent events, \
+the latest products, models or versions, releases, current prices, weather, sports results, who currently holds a \
+job. Answer LOCAL for everything else: definitions, history, science, how-to, code, translations, recipes, ideas, \
+advice, writing, and questions about the user's own life, notes or projects.
+Examples:
+¿Qué es un agujero negro? -> LOCAL
+¿Cuál es el último modelo de Google? -> WEB
+Escríbeme un email para mi jefe -> LOCAL
+What happened with Tesla this month? -> WEB
+¿Qué tengo pendiente esta semana? -> LOCAL
+¿Cuánto vale el oro? -> WEB
+Reply with one word: WEB or LOCAL."""
+
+
+def needs_web(question: str) -> bool:
+    """Does answering need today's information? Understands the sentence instead of matching words. 61/61 on
+    our Spanish/English test set (2026-12-03), ~0.3 s. False when the Apple model is not available."""
+    if not available():
+        return False
+    try:
+        out = ask(f"{question.strip()[:600]} ->", WEB_INSTRUCTIONS, timeout=10).upper()
+    except Exception:  # noqa: BLE001
+        return False
+    return "WEB" in out and "LOCAL" not in out
+
+
+def search_query(question: str, previous: str, answer: str = "") -> str | None:
+    """A follow-up as a standalone web query: «¿y el del Madrid?» after «¿Quién es el entrenador del Barça?» →
+    «entrenador del Madrid». The previous answer is given too: «esta vulnerabilidad» may name something only the
+    answer said (2026-12-04). None when the Apple model is not available or answers something odd."""
+    if not available():
+        return None
+    said = f"\nPrevious answer (start): {' '.join(answer.split())[:500]}" if answer else ""
+    try:
+        out = ask(f"Previous question: {previous.strip()[:400]}{said}\nLast message: {question.strip()[:400]}",
+                  "Rewrite the user's last message as one short, standalone web search query, in the same language "
+                  "as the message. Use the previous question and answer only to fill in what the last message leaves "
+                  "out (who or what it is about, e.g. «this vulnerability» → the one the answer named). Keep names "
+                  "exactly. Reply with the query only, no quotes.", timeout=10)
+    except Exception:  # noqa: BLE001
+        return None
+    out = out.strip().strip('"«»').strip()
+    return out if out and "\n" not in out and len(out) <= 160 else None
+
+
+def answer_from_vault(question: str) -> tuple[str | None, list[str]]:
+    """Read-only RAG answer. Returns (answer, files) or (None, files) when it should escalate."""
+    if not available():
+        return None, []
+    sys.path.insert(0, str(TOOLS_DIR))
+    import index
+    index.build()
+    from .agent import KNOWLEDGE
+    hits = [h for h in index.query(question, limit=9) if h["score"] > 0.3 and h["file"].startswith(KNOWLEDGE)][:5]
+    if not hits or hits[0]["score"] < STRONG_MATCH:  # only when the notes clearly cover the question
+        return None, []
+    ctx, used = "", []
+    for h in hits:
+        block = f"[{h['file'][:-3]}]\n{h['text']}\n\n"
+        if len(ctx) + len(block) > MAX_CONTEXT_CHARS:
+            break
+        ctx += block
+        used.append(h["file"])
+    instructions = ("Eres Kibo, asistente del owner; háblale de tú (los datos del perfil son suyos: «tienes», "
+                    "«te gusta»). Responde en " + lang.name_es() + " con tus palabras, en 1-4 frases (no "
+                    "copies los extractos ni sus listas), usando SOLO la información de los extractos. "
+                    "Cita cada dato con la ruta entre corchetes dobles tal cual aparece, por ejemplo "
+                    "[[wiki/profile]]. Si los extractos no contienen la respuesta, responde exactamente "
+                    f"{NOT_FOUND}. No inventes.")
+    try:
+        out = ask(f"Extractos del vault:\n{ctx}\nPregunta: {question}", instructions)
+    except Exception:  # noqa: BLE001
+        return None, used
+    if not out or NOT_FOUND in out:
+        return None, used
+    cited = set(re.findall(r"\[\[([^\]|#]+)", out))
+    if not cited:  # an answer without citations is not trusted
+        return None, used
+    from .agent import bad_links
+    if bad_links(out):  # an invented citation means it is guessing: let the MLX model answer instead
+        return None, used
+    return out, used
+
+
+def recap(facts: dict) -> list[str]:
+    out = ask(json.dumps(facts, ensure_ascii=False)[:MAX_CONTEXT_CHARS],
+              "Eres Kibo. Con los datos dados, escribe en español máximo 5 viñetas cortas: qué se hizo, qué "
+              "falló y por qué, qué queda pendiente para el owner. No repitas totales ni fechas. Sin inventar, "
+              "sin saludos, sin preguntas.")
+    return [l.strip(" -*•") for l in out.splitlines() if l.strip(" -*•")][:5]
+
+
+def answer_free(question: str, web_block: str = "", history: str = "") -> str:
+    """The owner chose the Apple model: answer anything, with their notes (and web results) as context."""
+    from .agent import with_notes
+    ctx = (with_notes(question)[:3000] + ("\n\n" + web_block[:3000] if web_block else ""))
+    if history:  # the on-device model has a small window: the latest turns only
+        ctx = f"Conversación reciente:\n{history[-2000:]}\n\nAhora el owner dice: {ctx}"
+    return ask(ctx[:MAX_CONTEXT_CHARS],
+               "Eres Kibo, asistente del owner; háblale de tú. Responde en " + lang.name_es() + ", breve y natural, empezando por "
+               "la respuesta. Si usas sus notas, cita con [[ruta]]; si no vienen al caso, responde con lo que sabes, "
+               "sin avisos. Si hay resultados de internet, úsalos y cítalos con [n]. Nunca digas que no tienes internet.")

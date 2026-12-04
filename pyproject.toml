@@ -1,0 +1,41 @@
+[project]
+name = "kibo"
+version = "0.2.0a1"
+description = "Kibo: a local-first personal assistant (foreman) over an Obsidian vault, with folder mode (Kibo Core)"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fpdf2>=2.8",
+    "huggingface-hub",
+    "mcp>=1.0",
+    "mlx-embeddings>=0.1.0",
+    "mlx-lm>=0.32.2",
+    "openpyxl>=3.1.5",
+    "piper-tts>=1.8.0",
+    "prompt-toolkit>=3.0.53",
+    "pydantic-ai-slim[openai,mcp]>=1.0",
+    "pypdf>=7.2.0",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "rich>=15.0.0",
+    "trafilatura>=2.4.0",
+]
+
+[project.scripts]
+kibo = "kibo.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kibo"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"native" = "kibo/native"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

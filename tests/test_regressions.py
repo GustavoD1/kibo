@@ -1,0 +1,363 @@
+"""Every behaviour the owner has relied on or reported broken. Fast (no models, no network): `uv run pytest`.
+
+When the owner reports a regression, add the exact phrase here first, then fix it.
+"""
+
+
+import pytest
+
+from kibo import agent, core, lang, router, ui, voice
+
+
+# --- current information → web search -------------------------------------------------------------------------
+@pytest.mark.parametrize("q", [
+    "cual es la ultima novedad de antrhopic",          # 2026-12-03: answered from memory
+    "¿cuáles son los mejores coches a día de hoy?",     # 2026-12-03: answered with 2024/2025 data
+    "noticias de hoy", "¿qué tiempo hace hoy en Sevilla?", "precio actual del bitcoin",
+    # 2026-12-03 (evening): none of these searched
+    "Cuéntame algo interesante que haya sucedido en la actualidad sobre inteligencia artificial.",
+    "Tell me something interesting about OpenAI in the recent week.",
+    "Search on internet something interesting about OpenAI in the recent week, please.",
+    "busca en internet qué ha sacado Apple", "look it up online: best laptops",
+])
+def test_needs_web(q):
+    assert router.wants_web(q)          # even without the Apple model (Windows/Linux, or it is off)
+
+
+@pytest.mark.parametrize("q", ["explícame qué es un LLM", "¿cómo se llama mi proyecto principal?",
+                               "dame ideas para cenar", "sin buscar en internet, ¿qué es la última milla?"])
+def test_no_web(q):
+    assert not router.wants_web(q)
+
+
+def test_web_request_is_an_answer_not_a_research_proposal():
+    assert router.route("busca en internet qué ha sacado Apple").skill == "query-vault"   # went to propose-research
+    assert router.route("investiga en internet las novedades de Django").skill == "query-vault"
+    assert router.route("investiga el tema de los embeddings y propón qué aprender").skill == "propose-research"
+
+
+def test_the_apple_model_decides_the_rest(monkeypatch):
+    from kibo import npu
+    seen = []
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: (seen.append(q), "WEB")[1])
+    assert router.wants_web("¿Quién es el entrenador del Barça?")
+    assert seen and "Barça" in seen[0]
+
+
+def test_links_nobody_searched_are_flagged():
+    out = "OpenAI lanzó GPT-4.5 [1] https://openai.com/index/gpt-4-5/ [2] https://openai.com/index/api-updates/"
+    assert len(ui.stray_links(out, [])) == 2                        # Qwen invented these without searching
+    assert ui.stray_links("ver https://elpais.com/x.html.", ["https://elpais.com/x.html"]) == []
+
+
+# --- «pídele a Claude / ChatGPT»: the owner chose the AI ----------------------------------------------------------
+@pytest.mark.parametrize("q, ex", [
+    ("pídele a Claude que me haga un workflow", "claude"),
+    ("pidele un workflow a chatgpt sobre tests", "chatgpt"),            # 2026-12-03: Gemma answered instead
+    ("pásale esto a ChatGPT: resume este texto", "chatgpt"),
+    ("Quiero que leas un archivo y dsp le pidas a claude que resuelva el primer apartado", "claude"),
+    ("Pero quiero que tu generes el prompt y se lo madnes para que lo resuelva claude", "claude"),
+    ("Pero que se lo madnes a claude directamente y me de la respuesta", "claude"),  # Qwen faked Claude's answer
+    ("mándaselo a claude", "claude"), ("que lo resuelva Claude", "claude"), ("hazlo con claude", "claude"),
+    ("pregúntale a cluade qué es un LLM", "claude"),
+    ("¿qué opina claude de esto?", None), ("claude es mejor que gpt?", None),
+    ("manda un correo a Pedro", None), ("pasa a limpio esto", None),
+])
+def test_explicit_executor(q, ex):
+    assert router.explicit_executor(q)[0] == ex
+
+
+def test_fake_delegation_is_flagged():
+    assert ui.FAKE_DELEGATION.search("He generado el prompt y lo he enviado a Claude para que ejecute la tarea")
+    assert ui.FAKE_DELEGATION.search("💻 Respuesta de Claude (Código generado)")
+    assert not ui.FAKE_DELEGATION.search("Claude es un modelo de Anthropic")
+    assert not ui.FAKE_DELEGATION.search("Puedes pedírselo con «pídele a Claude»")
+
+
+# --- Kibo Core: which questions look at the folder ----------------------------------------------------------------
+@pytest.mark.parametrize("q", [
+    "Cuéntame de qué trata el ejercicio 2 de Django.",       # 2026-12-03: answered from memory
+    "Dime los pasos para realizar el ejercicio 2 de Django",
+    "¿cómo está resuelto el modelo de películas?",
+    "¿qué hay en esta carpeta?", "resúmeme Ejercicio Django 1.docx",
+])
+def test_folder_questions(django, q):
+    assert core.about_folder(q, django), django.folder.last_reason
+
+
+@pytest.mark.parametrize("q", [
+    "¿cuáles son los mejores coches a día de hoy?", "cual es la ultima novedad de antrhopic",
+    "explícame qué es un LLM", "dame ideas para cenar", "What are the best cars right now?",
+])
+def test_general_questions_keep_the_normal_path(django, q):
+    assert not core.about_folder(q, django)
+
+
+def test_follow_up_of_a_general_answer_stays_out_of_the_folder(django):
+    django.remember("cual es la ultima novedad de antrhopic", "Claude …")
+    assert not core.about_folder("est info de donde la has sacado?", django)  # 2026-12-03: went to the folder
+
+
+def test_follow_up_of_a_folder_answer_stays_in_the_folder(django):
+    django.core_msgs = []
+    assert core.about_folder("¿y la fianza cuánto es?", django)
+
+
+# --- reading: documents, zips, the jail ---------------------------------------------------------------------------
+def test_reads_documents_and_zips(django):
+    ws = django.folder.ws
+    assert "películas" in ws.read_file("Ejercicio Django 2.docx")
+    listing = ws.read_file("Solución Ejercicio Django 2.zip")
+    assert "main/models.py" in listing and ".env" not in listing
+    assert "class Pelicula" in ws.read_file("Solución Ejercicio Django 2.zip/EjercicioDjango2/main/models.py")
+    assert "main/models.py" in ws.find_files("models.py")
+    with pytest.raises(core.Refused):
+        ws.read_file("Solución Ejercicio Django 2.zip/EjercicioDjango2/.env")
+
+
+def test_jail(tmp_path):
+    (tmp_path / ".env").write_text("X=1")
+    (tmp_path / "link").symlink_to("/etc")
+    ws = core.Workspace(tmp_path.resolve())
+    for bad in ("../x", "/etc/passwd", ".env", "link/passwd"):
+        with pytest.raises(core.Refused):
+            ws.read_file(bad)
+
+
+# --- language and voice -------------------------------------------------------------------------------------------
+def test_language():
+    assert lang.detect("Can you give me a workflow to review my tests?") == "en"
+    assert lang.detect("revisa el workflow de GitHub que te pasé") in ("es", None)
+    assert agent.FIRST_PERSON.search("What is my main project called?")  # 2026-12-03: invented «EcoSphere»
+
+
+def test_english_words_in_spanish_speech():
+    for w in ("workflow", "GitHub", "feedback", "commit", "Claude"):
+        assert voice.is_english_word(w), w
+    for w in ("ejercicio", "fianza", "coches", "leer", "creer", "deshacer"):
+        assert not voice.is_english_word(w), w
+
+
+# --- answers: web citations are kept ------------------------------------------------------------------------------
+def test_web_citations_in_note_format_are_sources():
+    out = "El Sandero es el más vendido [[https://www.coches.net/x]]."
+    assert agent.bad_links(out) == []
+    urls = ["https://www.coches.net/x"]
+    assert ui._url_links(out, urls).endswith("vendido [1].")
+
+
+# --- briefings for an external AI: the file the request points to is sent literally ------------------------------
+@pytest.mark.parametrize("q, name", [
+    ("Quiero que analices el archivo de ejercicio 1 de Django y dsp le pidas a claude que resuelva el primer apartado",
+     "Ejercicio Django 1.docx"),                              # 2026-12-03: Claude said it had no access to it
+    ("hazme el primer apartado para el primer ejercicio de Django", "Ejercicio Django 1.docx"),
+    ("pídele a claude que resuelva el segundo ejercicio de Django", "Ejercicio Django 2.docx"),
+    ("el ejercicio de Django sin número", "Ejercicio Django.docx"),
+    ("la solución del ejercicio 2", "Solución Ejercicio Django 2.zip"),
+    ("Pero que se lo mandes a claude directamente", None),
+])
+def test_best_file(django, q, name):
+    p = core.best_file(q, django.folder)
+    assert (p.name if p else None) == name
+
+
+def test_gather_sends_the_statement_without_a_model(django):
+    text = core.gather("pídele a claude el primer apartado del ejercicio 1 de Django", django)
+    assert "vinos" in text and text.startswith("[Ejercicio Django 1.docx]")
+    django.remember("pídele a claude el primer apartado del ejercicio 1 de Django", "…")
+    assert core.gather("Pero que se lo mandes a claude directamente", django) == text  # follow-up reuses it
+
+
+# --- 2026-12-03 (second round) -----------------------------------------------------------------------------------
+INDIE = "pidele a claude una recomendacion de un juego indie, que sea en una unica linea y la puntuacion sobre 5"
+
+
+@pytest.mark.parametrize("q", [
+    INDIE,                                                      # «línea» sent the Django folder to Claude
+    "escríbeme el código de un juego de la serpiente en python", "dame pros y contras y/o riesgos",
+])
+def test_unrelated_requests_do_not_take_the_folder(django, q):
+    assert not core.about_folder(q, django), django.folder.last_reason
+
+
+@pytest.mark.parametrize("q", ["¿qué hace esta función?", "explícame la línea 42", "¿qué hay aquí?"])
+def test_code_questions_with_this_take_the_folder(django, q):
+    assert core.about_folder(q, django)
+
+
+def test_follow_up_search_keeps_the_topic():
+    from kibo import web
+    q, recent = web.query_for("hablame de cosas mas recientes", "Hablame de algo interesante de OpenAI")
+    assert "OpenAI" in q and recent                              # searched «cosas más recientes»: Ceuta, Vaticano…
+    assert "OpenAI" not in web.query_for("noticias de hoy", "Hablame de OpenAI")[0]
+    assert "Apple" in web.query_for("¿y de eso qué hay de nuevo hoy?", "qué es el Vision Pro de Apple")[0]
+
+
+def test_no_daily_limit_when_zero(monkeypatch):
+    from kibo import delegate
+    monkeypatch.setattr(delegate, "MAX_DELEGATIONS_PER_DAY", 0)
+    assert delegate.budget_left() >= delegate.UNLIMITED and "sin límite" in delegate.budget_text()
+
+
+@pytest.mark.parametrize("q", [
+    "Quiero que primero tu analices el ejercicio 1 de Django, y dsp le pidas a Claude que resuelva el primer apartado "
+    "a partir de tu propuesta sobre el ejercicio",               # limit hit → Gemma asked «¿lo envío?»
+    "analiza tú el ejercicio 2 y luego pásaselo a claude", "pídele a claude que lo haga con tu análisis",
+])
+def test_local_first_then_claude(q):
+    assert router.explicit_executor(q)[0] == "claude" and router.local_first(q)
+
+
+@pytest.mark.parametrize("q", ["pídele a claude que resuelva el ejercicio 1", INDIE, "que lo resuelva Claude"])
+def test_plain_delegation_is_not_local_first(q):
+    assert not router.local_first(q)
+
+
+def test_briefing_carries_the_local_analysis():
+    from kibo import delegate
+    b = delegate.build_briefing("resuelve el apartado a", "explicit", "", "[Ejercicio.pdf]\nVinos", "Ejercicios Django",
+                                "Modelo: Vino, Pais, TipoUva")
+    assert "KIBO'S ANALYSIS" in b.text and "TipoUva" in b.text and "owner" not in b.text
+
+
+def test_follow_up_search_is_rewritten_as_a_full_question(monkeypatch):
+    from kibo import npu, web
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: "entrenador del Real Madrid")
+    searched = []
+    monkeypatch.setattr(web, "search", lambda q, n=6, recent=False: (searched.append(q), [])[1])
+    web.context("¿y el del Madrid?", "¿Quién es el entrenador del Barça?", follow=True)
+    assert searched == ["entrenador del Real Madrid"]          # searched «el del Madrid»: AVE trains, Ancelotti
+
+
+def test_uncited_web_answer_still_lists_the_pages(capsys):
+    ui.answer("Algo de OpenAI.", "foco", 1.0, urls=["https://a.com/x", "https://b.com/y"], extra="🌐 internet")
+    out = capsys.readouterr().out
+    assert "sin fuentes" not in out and "leyó 2 páginas" in out and ui.last.sources == ["https://a.com/x",
+                                                                                       "https://b.com/y"]
+
+
+# --- skill «escribir código python de manera profesional» -------------------------------------
+# The draft came with «Never: buscar información en internet» (he never said so), and «que sí pueda buscar en
+# internet» returned exactly the same skill.
+def _draft(**kw):
+    from kibo.skills import SkillDraft
+    base = dict(name="generar-codigo-python-pro", title="Código Python profesional", summary="s", trigger="t",
+                keywords=["escribe código python profesional", "genera script python de calidad"],
+                tools=["semantic_search", "read_note"], weight="complex", inputs=["i"], steps=["a", "b"],
+                output="o", never=["buscar información en internet"])
+    base.update(kw)
+    return SkillDraft(**base)
+
+
+def test_skill_prompt_does_not_forbid_the_internet_by_default():
+    from kibo import skills
+    p = skills._schema_prompt("quierp crear una skill para escribir codigo python de manera profesional")
+    assert "nada de internet" not in p and "web_search" in p
+
+
+def test_skill_edit_puts_the_owners_change_first():
+    from kibo import skills
+    p = skills._schema_prompt("x", "que si pueda buscar en internet", _draft())
+    assert "que si pueda buscar en internet" in p and "manda" in p
+
+
+def test_skills_can_use_the_web():
+    from kibo import planner, skills
+    assert "web_search" in skills.tool_names()
+    d = _draft(tools=["semantic_search", "web_search"], never=["inventar datos"])
+    assert not [e for e in skills.validate(d) if "herramientas" in e]
+    assert planner.allowed("x", ["web_search"]) is not None
+
+
+def test_skill_edit_that_changes_nothing_is_retried_then_reported(monkeypatch):
+    from kibo import __main__ as chat
+    from kibo import skills, ui
+    monkeypatch.setattr(chat.sys.stdin, "isatty", lambda: True, raising=False)
+    calls, warned = [], []
+    def drafter(text, fb="", prev=None):
+        calls.append(fb)
+        return _draft()                                     # the model ignores the change, as it did for him
+    monkeypatch.setattr(skills, "draft_local", drafter)
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    answers = iter(["l", "e", "que si pueda buscar en internet", "n"])
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: next(answers))
+    monkeypatch.setattr(ui, "warn", lambda m: warned.append(m))
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    chat.create_skill_flow("quierp crear una skill para escribir codigo python de manera profesional")
+    assert len(calls) == 3 and any("no he conseguido" in w.lower() for w in warned)
+
+
+def test_web_skills_search_before_running(monkeypatch):
+    from kibo import planner
+    monkeypatch.setattr(planner, "tools_for", lambda s: ["read_note", "web_search"] if s == "mi-skill" else [])
+    assert planner.uses_web("mi-skill") and not planner.uses_web("query-vault")
+
+
+# --- /mal after a Kibo Core answer was attached to the previous chat action ------------------
+def test_feedback_goes_to_the_last_answer_even_in_a_folder(monkeypatch, tmp_path):
+    import json
+    from kibo import __main__ as chat
+    from vaultlib import today_str
+    log = chat.VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"ts": "T1", "kind": "action", "request": "quierp crear una skill"},
+            {"ts": "T2", "kind": "action", "request": "[skill] x"},
+            {"ts": "T3", "kind": "action", "request": "[core:Documents] creame un documento word"}]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    seen = []
+    monkeypatch.setattr(chat.subprocess, "run", lambda args, **k: seen.append(args))
+    chat.feedback("si pido un documento word sin especificar nada sera uno en blanco", "negative")
+    assert seen and seen[0][seen[0].index("--ref") + 1] == "T3"
+    log.unlink()
+
+
+# --- 2026-12-03 night (Kibo Core in a Documents folder) ------------------------------------------------------------
+def test_current_events_go_to_the_web_even_if_a_file_shares_a_word(django):
+    """It answered from memory («no tengo acceso a internet»): «criptografía» matched a file name."""
+    (django.folder.ws.root / "Presentacion_Criptografia.pptx").write_bytes(b"")
+    q = "quiero que me digas que esta pasando en el mundo de la criptografia y la IA ahora mismo"
+    assert not core.about_folder(q, django), django.folder.last_reason
+    django.core_msgs = []  # right after a folder answer, too
+    assert not core.about_folder(q, django), django.folder.last_reason
+
+
+@pytest.mark.parametrize("q", ["quiero que borres los dos ultimos documentos",
+                               "Y ahora un excel sobre el mercado de los coches con: precio, vida util, color"])
+def test_folder_work_with_current_words_stays_in_the_folder(django, q):
+    assert core.about_folder(q, django), q
+
+
+def test_reply_language_is_said_even_in_the_default_language():
+    """After English voice turns it kept answering in English to Spanish messages."""
+    lang.set_for("quiero que borres los dos ultimos documentos")
+    assert "español" in lang.hint(always=True) and lang.hint() == ""
+
+
+def test_retry_after_a_failure_means_the_failed_request(django, monkeypatch):
+    """«intentalo de nuevo» after the Excel failed redid the earlier presentation."""
+    from kibo import server
+
+    class Broken:
+        def run_sync(self, *a, **k):
+            raise RuntimeError("Exceeded maximum output retries (3)")
+    from kibo.config import PROFILES
+    monkeypatch.setattr(server, "current", lambda: {"model": PROFILES["diario"].model})
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(django.folder, "agent_for", lambda p: Broken())
+    assert core.answer_one("Y ahora un excel sobre los coches", django, "diario") is None
+    assert "un excel sobre los coches" in django.folder.note and "inténtalo de nuevo" in django.folder.note
+
+
+def test_web_follow_up_query_sees_the_previous_answer(monkeypatch):
+    """«Háblame en más detalle de esta vulnerabilidad»: «esta» is in the answer (ML-KEM), not in the question (RSA);
+    the second answer repeated the first one."""
+    from kibo import npu
+    seen = []
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(npu, "ask", lambda prompt, system, timeout=0: seen.append(prompt) or "vulnerabilidad ML-KEM")
+    npu.search_query("Hablame un poco en mas detalle de esta vulnerabilidad",
+                     "cuentame que ha pasado con el descifrado de RSA con respecto a la IA",
+                     "un modelo de IA descubrió una vulneración en ML-KEM y ML-DSA")
+    assert "ML-KEM" in seen[0]
