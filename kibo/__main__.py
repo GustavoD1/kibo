@@ -667,6 +667,84 @@ def _stop_voice() -> None:
     voice.stop_speaking()
 
 
+def commands_app(folder) -> dict[str, str]:
+    """Slash commands that make sense in the app: the terminal-only ones are out, folder ones in when there is a folder."""
+    cmds = {k: v for k, v in ui.COMMANDS.items() if k not in ("/salir", "/ayuda", "/limpiar")}
+    if folder:
+        from . import core
+        cmds = {**core.COMMANDS, **cmds}
+    return cmds
+
+
+COMMANDS_APP = commands_app(None)  # without a folder; use commands_app(folder) when there is one
+
+
+def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.Session:
+    """One line from the owner: a /command or a turn. Returns the session (a new one after /nuevo).
+    Shared by the terminal chat and the app; /salir, /ayuda, /limpiar and the /modelo picker stay terminal-only."""
+    cmd, _, rest = text.partition(" ")
+    if cmd == "/estado":
+        status()
+    elif cmd == "/fuentes":
+        ui.show_sources()
+    elif cmd == "/detalles":
+        ui.settings["details"] = not ui.settings["details"]
+        ui.info("Mostraré cómo decido." if ui.settings["details"] else "Detalles ocultos.")
+    elif cmd == "/hablar":
+        ui.settings["speak"] = not ui.settings["speak"]
+        if not ui.settings["speak"]:
+            _stop_voice()
+        ui.info("🔊 Leeré las respuestas en voz alta (Ctrl+T o /hablar para quitarlo, /callar corta la actual)."
+                if ui.settings["speak"] else "🔇 Dejo de leer en voz alta.")
+    elif cmd == "/modelo" and rest.strip().lower() in ui.MODELS:
+        ui.set_model(rest.strip().lower())
+    elif cmd == "/callar":
+        _stop_voice()
+    elif cmd == "/nuevo":
+        session = agent.Session(folder=folder)
+        ui.info("Conversación nueva: lo de antes ya no lo tengo en cuenta (tus notas siguen ahí).")
+    elif cmd == "/contexto" and folder:
+        ui.say(folder.overview, "dim", (1, 2))
+    elif cmd == "/deshacer" and folder:
+        from . import edits
+        done = edits.undo(folder.ws)
+        if done:
+            ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
+            agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
+        else:
+            ui.info("No hay cambios míos que deshacer en esta carpeta.")
+    elif cmd == "/arbol" and folder:
+        from . import core
+        try:
+            ui.say(folder.ws.tree(rest.strip() or ".", 3), pad=(1, 2))
+        except core.Refused as exc:
+            ui.warn(str(exc))
+    elif cmd == "/voz":
+        ui.info("Habla; se corta solo al callar. Luego podrás corregir el texto antes de enviarlo.")
+        voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
+    elif cmd == "/plan":
+        out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
+        session.remember(text, out)
+    elif cmd in ("/mal", "/bien"):
+        feedback(rest, "negative" if cmd == "/mal" else "positive")
+    elif cmd == "/skills":
+        from . import skills
+        done = skills.install_checked()
+        if done:
+            ui.ok(f"Instaladas: {', '.join(ui.human(d) for d in done)}")
+        else:
+            ui.info("No hay candidatas marcadas.")
+    elif cmd.startswith("/"):
+        ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
+    else:
+        mode, text = mention(text, ui.MODEL_FORCE[ui.settings["model"]])
+        out = handle(text, session, mode)
+        if out and ui.settings["speak"]:
+            from . import voice
+            voice.speak(out)
+    return session
+
+
 def chat(forced: str | None, folder=None) -> int:
     from prompt_toolkit import PromptSession
     from prompt_toolkit.completion import Completer, Completion
@@ -755,70 +833,12 @@ def chat(forced: str | None, folder=None) -> int:
         try:  # Ctrl+C cancels whatever Kibo is doing (answer, voice, reading aloud) and comes back here
             if cmd == "/ayuda":
                 ui.help_screen()
-            elif cmd == "/estado":
-                status()
-            elif cmd == "/fuentes":
-                ui.show_sources()
-            elif cmd == "/detalles":
-                ui.settings["details"] = not ui.settings["details"]
-                ui.info("Mostraré cómo decido." if ui.settings["details"] else "Detalles ocultos.")
-            elif cmd == "/hablar":
-                ui.settings["speak"] = not ui.settings["speak"]
-                if not ui.settings["speak"]:
-                    _stop_voice()
-                ui.info("🔊 Leeré las respuestas en voz alta (Ctrl+T o /hablar para quitarlo, /callar corta la actual)."
-                        if ui.settings["speak"] else "🔇 Dejo de leer en voz alta.")
-            elif cmd == "/modelo":
-                if rest.strip().lower() in ui.MODELS:
-                    ui.set_model(rest.strip().lower())
-                else:
-                    ui.pick_model()
-            elif cmd == "/callar":
-                _stop_voice()
             elif cmd == "/limpiar":
                 ui.clear()
-            elif cmd == "/nuevo":
-                session = agent.Session(folder=folder)
-                ui.info("Conversación nueva: lo de antes ya no lo tengo en cuenta (tus notas siguen ahí).")
-            elif cmd == "/contexto" and folder:
-                ui.say(folder.overview, "dim", (1, 2))
-            elif cmd == "/deshacer" and folder:
-                from . import edits
-                done = edits.undo(folder.ws)
-                if done:
-                    ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
-                    agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
-                else:
-                    ui.info("No hay cambios míos que deshacer en esta carpeta.")
-            elif cmd == "/arbol" and folder:
-                from . import core
-                try:
-                    ui.say(folder.ws.tree(rest.strip() or ".", 3), pad=(1, 2))
-                except core.Refused as exc:
-                    ui.warn(str(exc))
-            elif cmd == "/voz":
-                ui.info("Habla; se corta solo al callar. Luego podrás corregir el texto antes de enviarlo.")
-                voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
-            elif cmd == "/plan":
-                out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
-                session.remember(text, out)
-            elif cmd in ("/mal", "/bien"):
-                feedback(rest, "negative" if cmd == "/mal" else "positive")
-            elif cmd == "/skills":
-                from . import skills
-                done = skills.install_checked()
-                if done:
-                    ui.ok(f"Instaladas: {', '.join(ui.human(d) for d in done)}")
-                else:
-                    ui.info("No hay candidatas marcadas.")
-            elif cmd.startswith("/"):
-                ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
+            elif cmd == "/modelo" and rest.strip().lower() not in ui.MODELS:
+                ui.pick_model()
             else:
-                mode, text = mention(text, ui.MODEL_FORCE[ui.settings["model"]])
-                out = handle(text, session, mode)
-                if out and ui.settings["speak"]:
-                    from . import voice
-                    voice.speak(out)
+                session = run_line(text, session, folder, confirm)
         except KeyboardInterrupt:
             _stop_voice()
             ui.say("")
