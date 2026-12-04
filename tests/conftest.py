@@ -50,3 +50,12 @@ def _no_on_device_model(monkeypatch):
     from kibo import npu, router
     monkeypatch.setattr(npu, "available", lambda: False)
     router.wants_web.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_embedding_model(monkeypatch):
+    """Fast tests never load the embedding model (CI has no model cache): zero vectors, so no vault hits."""
+    import numpy as np
+    from kibo import delegate  # noqa: F401 (puts the vault tools on sys.path)
+    import index
+    monkeypatch.setattr(index, "embed", lambda texts, batch=16: np.zeros((len(texts), 768), np.float32))
