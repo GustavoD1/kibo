@@ -221,3 +221,59 @@ def test_save_failure_is_reported(env, monkeypatch):
     runner.submit(chat.id, "t", [])
     wait()
     assert any(e["type"] == "error" and "guardar" in e["text"] for e in events)
+
+
+def test_settings_model_prints_nothing(env, rec_sink):
+    old = ui.settings["model"]
+    try:
+        assert env[0].settings(model="auto")["model"] == "auto"
+        assert rec_sink.calls == []  # an ok() here could land in a running turn's events
+    finally:
+        ui.settings["model"] = old
+
+
+LOCK_CHILD = """
+import fcntl, sys, time
+f = open(sys.argv[1], "w"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close()
+time.sleep(30)
+"""
+
+
+def test_stop_while_waiting_for_the_model_lock(env, monkeypatch, tmp_path):
+    import subprocess
+    import sys
+    import time
+    runner, events, _ = env
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    ready = tmp_path / "ready"
+    child = subprocess.Popen([sys.executable, "-c", LOCK_CHILD, str(tmp_path / "model.lock"), str(ready)])
+    monkeypatch.setattr(server, "current", lambda: {"pid": child.pid})  # stop() spares it, so the lock stays held
+    try:
+        deadline = time.time() + 5
+        while not ready.exists():
+            assert time.time() < deadline and child.poll() is None, "child never took the lock"
+            time.sleep(0.01)
+
+        def run_line(text, session, folder, confirm=None):
+            with server.model_lock():
+                pass
+            return session
+        fake(monkeypatch, run_line)
+        chat = mkchat()
+        runner.submit(chat.id, "t", [])
+        deadline = time.time() + 5
+        while not any(e["type"] == "info" and "Otro Kibo" in e["text"] for e in events):
+            assert time.time() < deadline, "never waited for the lock"
+            time.sleep(0.01)
+        t = time.time()
+        runner.stop()
+        deadline = t + 1.5
+        while not any(e["type"] == "done" for e in events):
+            assert time.time() < deadline, "Stop did not end a turn waiting for the model lock"
+            time.sleep(0.01)
+        assert events[-1]["stopped"] is True
+        assert server._lock_holders == [] and server._lock_file is None
+    finally:
+        child.kill()
+        child.wait()

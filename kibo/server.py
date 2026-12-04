@@ -44,37 +44,53 @@ def _ready() -> bool:
 
 
 _lock_guard = threading.Lock()
-_lock_depth = 0
+_lock_holders: list[object] = []  # one token per open model_lock() in this process
 _lock_file = None
 
 
 @contextlib.contextmanager
 def model_lock():
-    """One user of the model across processes (flock); reentrant inside this process."""
-    global _lock_depth, _lock_file
-    with _lock_guard:
-        if _lock_depth == 0:
-            STATE_DIR.mkdir(exist_ok=True)
-            f = open(STATE_DIR / "model.lock", "w")
-            try:
-                try:
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    ui.info("Otro Kibo está usando el modelo; espero a que termine…")
-                    fcntl.flock(f, fcntl.LOCK_EX)
-            except BaseException:
-                f.close()
-                raise
-            _lock_file = f
-        _lock_depth += 1
-    try:
+    """One user of the model across processes (flock); reentrant inside this process.
+    Waits in short polls so the app's Stop (ui.check_cancel) and Ctrl+C both get through."""
+    # Per-process reentrancy is safe only because the app's Runner runs one turn at a time.
+    global _lock_file
+    me = object()
+    try:  # the token is added inside the try and removed only if present: an async interrupt can't unpair them
+        with _lock_guard:
+            _lock_holders.append(me)
+            if _lock_file is None:
+                STATE_DIR.mkdir(exist_ok=True)
+                _lock_file = open(STATE_DIR / "model.lock", "w")
+                said = False
+                while True:
+                    try:
+                        fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if not said:
+                            ui.info("Otro Kibo está usando el modelo; espero a que termine…")
+                            said = True
+                        ui.check_cancel()
+                        time.sleep(0.2)
         yield
     finally:
         with _lock_guard:
-            _lock_depth -= 1
-            if _lock_depth == 0:
+            if me in _lock_holders:
+                _lock_holders.remove(me)
+            if not _lock_holders and _lock_file is not None:
                 _lock_file.close()  # closing releases the flock
                 _lock_file = None
+
+
+def stop_mine_if_idle() -> None:
+    """Stop the server this process started, unless some Kibo holds the model lock (then the watchdog will)."""
+    STATE_DIR.mkdir(exist_ok=True)
+    with open(STATE_DIR / "model.lock", "w") as f:  # closing releases the flock
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        stop(only_mine=True)  # while holding the lock, so no other Kibo starts using it meanwhile
 
 
 def stop(only_mine: bool = False) -> None:

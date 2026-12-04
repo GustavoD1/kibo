@@ -78,15 +78,18 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         loop_box[:] = [asyncio.get_running_loop()]
         yield
         # uvicorn re-raises SIGTERM after a graceful exit, so cleanup must happen here, not after server.run()
-        app.state.runner.stop()
-        model_server.stop(only_mine=True)
+        try:
+            app.state.runner.stop()
+            app.state.runner.join(2)  # let the stopped turn save its chat
+        finally:
+            model_server.stop_mine_if_idle()  # the terminal may be using the server we started
 
     def emit(ev: dict) -> None:  # called from the runner's worker thread
         if loop_box:
             for q in list(queues):
                 loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
 
-    app = FastAPI(title="Kibo", lifespan=lifespan)
+    app = FastAPI(title="Kibo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.emit = emit
     app.state.runner = runner = runner or Runner(emit)
 
@@ -100,7 +103,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @app.exception_handler(Busy)
     async def _409(_, e):
-        return JSONResponse({"detail": "Kibo está ocupado con otra tarea"}, 409)
+        return JSONResponse({"detail": "Kibo está ocupado con otra respuesta"}, 409)
 
     def auth(request: Request) -> None:
         got = request.query_params.get("t") or request.headers.get("authorization", "").removeprefix("Bearer ")
@@ -178,11 +181,14 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/chats/{chat_id}/feedback")
     def feedback(chat_id: str, b: Feedback):
-        from ..__main__ import feedback as send_feedback
+        from ..__main__ import record_feedback
         if b.sentiment not in ("bien", "mal", "positive", "negative"):
             raise ValueError("sentiment: bien o mal")
-        send_feedback(b.text, "positive" if b.sentiment in ("bien", "positive") else "negative")
-        return {"ok": True}
+        positive = b.sentiment in ("bien", "positive")
+        if not b.text.strip():  # feedback() records nothing without text
+            raise ValueError("Dime qué te ha gustado" if positive else "Dime qué cambiar")
+        ok, msg = record_feedback(b.text, "positive" if positive else "negative")
+        return {"ok": ok, "message": msg}
 
     @api.post("/stop")
     def stop():
@@ -235,6 +241,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         q: asyncio.Queue = asyncio.Queue()
         queues.add(q)
         recv = asyncio.ensure_future(ws.receive())
+        get = None
         try:
             while True:
                 get = asyncio.ensure_future(q.get())
@@ -251,6 +258,8 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
             pass
         finally:
             recv.cancel()
+            if get:
+                get.cancel()
             queues.discard(q)
 
     @app.get("/")

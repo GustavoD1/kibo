@@ -35,5 +35,5 @@ def test_modelo_with_argument_sets_model(monkeypatch):
 
 def test_commands_app_drops_terminal_only_commands():
     cmds = m.commands_app(None, with_skills=False)
-    assert "/nuevo" in cmds and not {"/salir", "/ayuda", "/limpiar"} & cmds.keys()
+    assert "/nuevo" in cmds and not {"/salir", "/ayuda", "/limpiar", "/modelo"} & cmds.keys()  # the app has its own model picker
     assert "/deshacer" not in cmds and m.COMMANDS_APP == cmds

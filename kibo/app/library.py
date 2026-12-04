@@ -92,6 +92,8 @@ def decide(file: str, decision: str, note: str) -> None:
     m = re.match(r"---\n(.*?)\n---", text, re.S)
     if not m:
         raise ValueError("la propuesta no tiene frontmatter")
+    if (parse_frontmatter(text) or {}).get("status") != "pending":
+        raise ValueError("Esta propuesta ya está decidida")
     fm, approved = m.group(1), decision == "approve"
     fm = re.sub(r"^status:.*$", "status: " + ("approved" if approved else "rejected"), fm, count=1, flags=re.M)
     if approved:

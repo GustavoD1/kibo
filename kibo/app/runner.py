@@ -51,7 +51,7 @@ class Runner:
         if model is not None:
             if model not in ui.MODELS:
                 raise ValueError(f"modelo desconocido: {model!r}")
-            ui.set_model(model)
+            ui.settings["model"] = model  # set_model would print ok(), which could land in a running turn
         if speak is not None:
             ui.settings["speak"] = speak
         if details is not None:
@@ -210,6 +210,12 @@ class Runner:
             return
         # run_line speaks normal turns itself, so the runner does not
         self._sessions[chat.id] = (main.run_line(text + self._attachments(chat.id, files), session, folder), folder)
+
+    def join(self, timeout: float) -> None:
+        """Wait up to `timeout` seconds for the running turn to finish (after stop(), so its chat gets saved)."""
+        t = self._thread
+        if t is not None:
+            t.join(timeout)
 
     def stop(self) -> None:
         with self._lock:
