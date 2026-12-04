@@ -5,9 +5,11 @@ from __future__ import annotations
 import dataclasses
 import re
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 
-from . import memory, server
+from . import agent, delegate, lang, memory, router, server, ui, web
 from .config import PROFILES, SAFETY_GB, Profile
 
 VISION_EXTRA_GB = 1.6  # image peak minus text peak, Qwen3.5-9B at 1024×768: 7.1 − 5.5 GB (2026-12-04)
@@ -49,4 +51,56 @@ def prepare(src: Path, out_dir: Path) -> Path:
                           capture_output=True)
     if done.returncode or not out.exists():
         raise ValueError(f"No pude abrir la imagen {src.name}")
+    return out
+
+
+def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
+    """One turn about photos: no tools, no file changes; chat history plus notes and web as text."""
+    from pydantic_ai import BinaryContent
+    t0 = time.time()
+    try:
+        profile, note = pick_profile()
+    except RuntimeError as exc:
+        ui.error(str(exc))
+        return None
+    if note:
+        ui.info(note)
+    trace = ["foto · sin herramientas"]
+    ctx = None
+    why = router.wants_web(text) if delegate.web_enabled() else ""
+    if why:
+        with ui.thinking("Buscando en internet…"):
+            q0, a0 = session.turns[-1] if session.turns else ("", "")
+            ctx = web.context(text, q0, session.follow_up(text), a0)
+        trace.append(f"internet ({why})" if ctx else f"internet falló: {web.last_error}")
+    follow = session.follow_up(text)  # the subject is the photo and the earlier turns, not the notes
+    prompt = (text if follow else agent.with_notes(text)) + ("\n\n" + ctx.block if ctx else "") + lang.hint()
+    cur = server.current() or {}
+    loaded = cur.get("model") == profile.model and cur.get("kind") == "vision"
+    label = profile.label or profile.name
+    busy = "Mirando la foto…" if loaded else f"Cargando {label} para ver la foto…"
+    try:
+        with server.model_lock(), ui.thinking(busy) as st, tempfile.TemporaryDirectory() as tmp:
+            # each image is read right after it is prepared, so same-named files never overwrite each other
+            parts = [BinaryContent(data=prepare(Path(p), Path(tmp)).read_bytes(), media_type="image/jpeg")
+                     for p in images]
+            server.ensure(profile, vision=True)
+            st.update("Mirando la foto…")
+            server.touch(busy=True)
+            try:
+                result = agent._agent(profile, "query-vault", False, tools=[]).run_sync(
+                    [prompt, *parts], message_history=session.messages() or None)
+            finally:
+                server.touch(busy=False)
+    except Exception as exc:  # noqa: BLE001
+        ui.error(f"No he podido mirar la foto: {str(exc).splitlines()[0][:200]}")
+        return None
+    out = result.output
+    ui.answer(out, profile.name, time.time() - t0, trace=trace, bad=agent.bad_links(out),
+              urls=ctx.urls if ctx else None, extra="🖼️ foto")
+    session.remember(text, out)
+    session.images = [str(p) for p in images]
+    session.last_web = bool(ctx)
+    # shortcut: image turns stay out of the finetune dataset (trajectory); add them when finetune learns images
+    agent.log(text, f"Answered about {len(images)} image(s) locally ({profile.name})", ["vision"])
     return out

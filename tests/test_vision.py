@@ -74,3 +74,84 @@ def test_prepare_rejects_non_image(tmp_path):
     bad.write_text("esto no es una foto")
     with pytest.raises(ValueError, match="nota.jpg"):
         vision.prepare(bad, tmp_path / "out")
+
+
+class FakeAgent:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def run_sync(self, prompt, message_history=None):
+        self.calls.append((prompt, message_history))
+        if self.fail:
+            raise RuntimeError("Metal OOM\nmore")
+        return type("R", (), {"output": "Es un cuadrado rojo."})()
+
+
+@pytest.fixture
+def turn(monkeypatch, rec_sink, tmp_path):
+    from kibo import agent
+    fake = FakeAgent()
+    ensured, touched = [], []
+    monkeypatch.setattr(agent, "_agent", lambda *a, **k: fake)
+    monkeypatch.setattr(agent, "with_notes", lambda text, limit=4: text + " NOTAS")
+    monkeypatch.setattr(agent, "log", lambda *a, **k: None)
+    monkeypatch.setattr(vision, "pick_profile", lambda: (Q9, ""))
+    monkeypatch.setattr(vision.server, "ensure", lambda p, timeout=300, vision=False: ensured.append(vision))
+    monkeypatch.setattr(vision.server, "touch", lambda busy=False: touched.append(busy))
+    monkeypatch.setattr(vision.server, "current", lambda: None)
+    monkeypatch.setattr(vision.router, "wants_web", lambda text: "")
+    imgs = [png(tmp_path / "a.png", (300, 200)), png(tmp_path / "b.png", (300, 200))]
+    return fake, ensured, touched, imgs, rec_sink
+
+
+def test_answer_sends_images(turn):
+    from pydantic_ai import BinaryContent
+    from kibo.agent import Session
+    fake, ensured, _, imgs, sink = turn
+    s = Session()
+    assert vision.answer("¿qué es esto?", imgs, s) == "Es un cuadrado rojo."
+    prompt = fake.calls[0][0]
+    assert isinstance(prompt[0], str) and len(prompt) == 3
+    assert all(isinstance(b, BinaryContent) and b.media_type == "image/jpeg" for b in prompt[1:])
+    assert ensured == [True]
+    assert [c[0] for c in sink.calls].count("answer") == 1
+    assert s.images == [str(p) for p in imgs] and s.turns[-1][0] == "¿qué es esto?"
+
+
+def test_answer_adds_notes_unless_follow_up(turn):
+    from kibo.agent import Session
+    fake, _, _, imgs, _ = turn
+    s = Session()
+    vision.answer("¿qué es esto?", imgs[:1], s)
+    vision.answer("¿y el fondo?", imgs[:1], s)
+    assert "NOTAS" in fake.calls[0][0][0] and "NOTAS" not in fake.calls[1][0][0]
+
+
+def test_answer_web_block(turn, monkeypatch):
+    from kibo.agent import Session
+    fake, _, _, imgs, sink = turn
+    monkeypatch.setattr(vision.router, "wants_web", lambda text: "actual")
+    monkeypatch.setattr(vision.delegate, "web_enabled", lambda: True)
+    monkeypatch.setattr(vision.web, "context", lambda *a, **k: type("W", (), {"block": "WEB", "urls": ["u"]})())
+    vision.answer("¿qué modelo de coche es y cuánto cuesta hoy?", imgs[:1], Session())
+    assert "WEB" in fake.calls[0][0][0]
+    assert next(c for c in sink.calls if c[0] == "answer")[2]["urls"] == ["u"]
+
+
+def test_answer_error(turn):
+    from kibo.agent import Session
+    fake, _, touched, imgs, sink = turn
+    fake.fail = True
+    assert vision.answer("¿qué es?", imgs[:1], Session()) is None
+    assert any(c[0] == "error" and "Metal OOM" in c[1][0] for c in sink.calls)
+    assert touched[-1] is False
+
+
+def test_answer_same_stem_images_both_sent(turn, tmp_path):
+    from kibo.agent import Session
+    fake, _, _, _, _ = turn
+    a = png(tmp_path / "foto.png", (10, 10))
+    Image.new("RGB", (10, 10), "blue").save(tmp_path / "foto.jpg")
+    vision.answer("¿qué es?", [a, tmp_path / "foto.jpg"], Session())
+    datas = [b.data for b in fake.calls[0][0][1:]]
+    assert len(datas) == 2 and datas[0] != datas[1]
