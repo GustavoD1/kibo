@@ -110,3 +110,77 @@ def test_error_frees_runner(env, monkeypatch):
 def test_settings_rejects_unknown_model(env):
     with pytest.raises(ValueError):
         env[0].settings(model="no-existe")
+
+
+def mkchat(**kw):
+    chat = chats.new("chat", **kw)
+    chats.save(chat)
+    return chat
+
+
+def test_core_chat_session_has_folder(env, monkeypatch, tmp_path):
+    runner, events, wait = env
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "a.txt").write_text("x")
+    got = []
+    fake(monkeypatch, lambda text, session, folder, confirm=None: got.append(session.folder) or session)
+    chat = chats.new("core", str(proj))
+    chats.save(chat)
+    runner.submit(chat.id, "hola", [])
+    wait()
+    assert got[0] is not None
+
+
+def test_stop_right_after_submit(env, monkeypatch):
+    runner, events, wait = env
+    fake(monkeypatch, lambda text, session, folder, confirm=None: ui.ask("¿?", "n") and session)
+    chat = mkchat()
+    runner.submit(chat.id, "t", [])
+    runner.stop()
+    wait()
+    assert events[-1]["stopped"] is True
+    fake(monkeypatch, lambda text, session, folder, confirm=None: session)
+    runner.submit(chat.id, "t", [])
+    wait()
+
+
+def test_stop_racing_end_of_turn(env, monkeypatch):
+    runner, events, wait = env
+    fake(monkeypatch, lambda text, session, folder, confirm=None: session)
+    chat = mkchat()
+    for _ in range(40):
+        runner.submit(chat.id, "t", [])
+        runner.stop()
+        wait()
+    assert [e for e in events if e["type"] == "done"].__len__() == 40
+    assert ui._sink is None
+    runner.submit(chat.id, "t", [])
+    wait()
+
+
+def test_traversal_attachment_rejected(env, monkeypatch, tmp_path):
+    runner, events, wait = env
+    seen = []
+    fake(monkeypatch, lambda text, session, folder, confirm=None: seen.append(text) or session)
+    chat = mkchat()
+    (chats.ROOT / "files" / chat.id).mkdir(parents=True)
+    (tmp_path / "secreto.md").write_text("SECRETO")
+    runner.submit(chat.id, "lee", ["../../../secreto.md", str(tmp_path / "secreto.md")])
+    wait()
+    assert "SECRETO" not in seen[0]
+    assert sum(e["type"] == "warn" for e in events) == 2
+
+
+def test_deleted_chat_stays_deleted(env, monkeypatch):
+    runner, events, wait = env
+
+    def run_line(text, session, folder, confirm=None):
+        chats.delete(chat.id)
+        return session
+    fake(monkeypatch, run_line)
+    chat = mkchat()
+    runner.submit(chat.id, "t", [])
+    wait()
+    with pytest.raises(KeyError):
+        chats.load(chat.id)

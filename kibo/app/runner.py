@@ -37,6 +37,7 @@ class Runner:
         self.sink = AppSink(self._record)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._interruptible = False
         self._sessions: dict[str, tuple[agent.Session, object]] = {}
 
     def _record(self, ev: dict) -> None:
@@ -57,44 +58,95 @@ class Runner:
             ui.settings["details"] = details
         return dict(ui.settings)
 
-    def _start(self, target, *args) -> str:
+    def _start(self, target, chat=None, pre=None) -> str:
         tid = uuid.uuid4().hex[:8]
         with self._lock:
             if self._thread is not None:
                 raise Busy("Kibo está ocupado con otro turno")
-            self._thread = threading.Thread(target=self._worker, args=(tid, target, *args), daemon=True)
+            if pre:
+                pre()  # saved under the same lock as the Busy check: two submits can't both get through
+            self._events = []
+            self.sink.begin(tid)  # before the thread exists, so a stop() right after submit is never undone
+            self._thread = threading.Thread(target=self._worker, args=(tid, target, chat), daemon=True)
             self._thread.start()
         return tid
 
     def submit(self, chat_id: str, text: str, files: list[str]) -> str:
         chat = chats.load(chat_id)
-        with self._lock:  # fail with Busy before touching the saved chat
-            if self._thread is not None:
-                raise Busy("Kibo está ocupado con otro turno")
-        chat.messages.append({"role": "user", "text": text, "files": files, "meta": {}})
-        chats.save(chat)
-        return self._start(self._turn, chat, text, files)
+
+        def pre():
+            chat.messages.append({"role": "user", "text": text, "files": files, "meta": {}})
+            chats.save(chat)
+        return self._start(lambda tid: self._turn(tid, chat, text, files), chat, pre)
 
     def voice(self, chat_id: str) -> str:
         return self._start(self._listen)
 
-    def _worker(self, tid, target, *args) -> None:
+    def forget(self, chat_id: str) -> None:
+        self._sessions.pop(chat_id, None)
+
+    def _worker(self, tid, target, chat) -> None:
         prev, stopped = ui._sink, False
-        self._events = []
-        self.sink.begin(tid)
-        ui.set_sink(self.sink)
+        base = len(chat.messages) if chat else 0
         try:
-            target(tid, *args)
-        except KeyboardInterrupt:
+            try:
+                with self._lock:
+                    ui.set_sink(self.sink)
+                    self._interruptible = True  # stop() injects KeyboardInterrupt only while this is set
+                self.sink.check_cancel()
+                target(tid)
+            except KeyboardInterrupt:
+                stopped = True
+            except Exception as exc:  # noqa: BLE001
+                log.exception("turn failed")
+                ui.error(f"Algo falló: {exc}")
+        except KeyboardInterrupt:  # a stray interrupt inside the handlers above
             stopped = True
-        except Exception as exc:  # noqa: BLE001
-            log.exception("turn failed")
-            ui.error(f"Algo falló: {exc}")
-        finally:
+
+        def lock_down():
+            with self._lock:
+                self._interruptible = False
+
+        def save():
+            if chat and chat.id in self._sessions:
+                self._save(chat, base)
+
+        def restore():
             ui.set_sink(prev)
+
+        def free():
             with self._lock:
                 self._thread = None  # free before `done`, so the client may submit right after it
+
+        def done():
             self._emit({"type": "done", "turn": tid, "stopped": stopped or self.sink._cancelled})
+
+        # Once lock_down has run no new interrupt is injected; at most one already pending can still fire
+        # here, so every step is idempotent and is simply retried.
+        steps, i = [lock_down, save, restore, free, done], 0
+        while i < len(steps):
+            try:
+                steps[i]()
+                i += 1
+            except KeyboardInterrupt:
+                stopped = True
+            except Exception:  # noqa: BLE001
+                log.exception("turn cleanup failed")
+                i += 1
+
+    def _save(self, chat, base: int) -> None:
+        try:
+            chats.load(chat.id)
+        except KeyError:
+            return  # deleted during the turn: stay deleted
+        ev = self._events
+        answers = [e for e in ev if e["type"] == "answer"]
+        reply = answers[-1]["text"] if answers else "\n".join(
+            e["text"] if e["type"] in TEXT_EVENTS else e["body"] for e in ev if e["type"] in TEXT_EVENTS | {"panel"})
+        del chat.messages[base:]
+        chat.messages.append({"role": "kibo", "text": reply, "files": [], "meta": answers[-1] if answers else {}})
+        chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
+        chats.save(chat)
 
     def _listen(self, tid: str) -> None:
         from .. import voice
@@ -108,8 +160,12 @@ class Runner:
     def _attachments(self, chat_id: str, files: list[str]) -> str:
         out = []
         for name in files:
-            path, ext = chats.ROOT / "files" / chat_id / name, Path(name).suffix.lower()
+            base = chats.ROOT / "files" / chat_id
+            path, ext = base / name, Path(name).suffix.lower()
             try:
+                if Path(name).name != name or name in ("", ".", "..") or not path.resolve().is_relative_to(base.resolve()):
+                    ui.warn(f"Adjunto no válido: {name}")
+                    continue
                 if ext in IMAGE_TYPES:
                     ui.warn("Las fotos llegan en la próxima versión")
                     continue
@@ -133,7 +189,7 @@ class Runner:
         if chat.mode == "core" and chat.folder:
             ws = core.open_folder(chat.folder)
             folder = core.Folder(ws, ws.overview())
-        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns]), folder)
+        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder), folder)
         return self._sessions[chat.id]
 
     def _turn(self, tid: str, chat, text: str, files: list[str]) -> None:
@@ -142,21 +198,10 @@ class Runner:
             session, folder = self._session(chat)
         except SystemExit as exc:
             ui.error(str(exc))
+            self._sessions.pop(chat.id, None)
             return
-        try:
-            self._sessions[chat.id] = (main.run_line(text + self._attachments(chat.id, files), session, folder), folder)
-        finally:  # a stopped turn keeps what it produced
-            session = self._sessions[chat.id][0]
-            ev = self._events
-            answers = [e for e in ev if e["type"] == "answer"]
-            reply = answers[-1]["text"] if answers else "\n".join(
-                e["text"] if e["type"] in TEXT_EVENTS else e["body"] for e in ev if e["type"] in TEXT_EVENTS | {"panel"})
-            chat.messages.append({"role": "kibo", "text": reply, "files": [], "meta": answers[-1] if answers else {}})
-            chat.turns = [list(t) for t in session.turns]
-            chats.save(chat)
-        if answers and ui.settings.get("speak"):
-            from .. import voice
-            voice.speak(reply)
+        # run_line speaks normal turns itself, so the runner does not
+        self._sessions[chat.id] = (main.run_line(text + self._attachments(chat.id, files), session, folder), folder)
 
     def stop(self) -> None:
         with self._lock:
@@ -164,14 +209,22 @@ class Runner:
             if t is None:
                 return
             self.sink.cancel()
-            if t.is_alive():
+            if self._interruptible and t.is_alive():
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(t.ident), ctypes.py_object(KeyboardInterrupt))
-        keep = {p for p in ((server.current() or {}).get(k) for k in ("pid", "watchdog")) if p}
-        kids = subprocess.run(["pgrep", "-P", str(os.getpid())], capture_output=True, text=True).stdout.split()
-        for pid in (int(p) for p in kids if int(p) not in keep):
+        try:
             try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        from .. import __main__ as main
-        main._stop_voice()
+                cur = server.current() or {}
+            except Exception:  # noqa: BLE001  state file may be mid-write
+                cur = {}
+            keep = {p for p in (cur.get("pid"), cur.get("watchdog")) if p}
+            kids = subprocess.run(["pgrep", "-P", str(os.getpid())], capture_output=True, text=True).stdout.split()
+            for pid in (int(p) for p in kids if int(p) not in keep):
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+        except OSError:  # no pgrep
+            log.warning("could not list child processes")
+        finally:
+            from .. import __main__ as main
+            main._stop_voice()
