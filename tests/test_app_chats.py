@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,7 +25,9 @@ def test_roundtrip_and_title():
     assert chats.load(c.id).title == "Mío"
 
 
-def test_list_sorted_filtered_and_corrupt(root, caplog):
+def test_list_sorted_filtered_and_corrupt(root, caplog, monkeypatch):
+    ticks = iter(range(1000, 2000))
+    monkeypatch.setattr(chats, "time", SimpleNamespace(time=lambda: next(ticks)))
     a, b, k = chats.new("chat"), chats.new("chat"), chats.new("core")
     for c in (a, b, k):
         chats.save(c)
@@ -74,3 +77,12 @@ def test_notice():
     chats.mark_notice_seen()
     assert chats.notice_due() is False
     json.dumps(chats.new("chat").__dict__)
+
+
+def test_load_corrupt_or_odd_json_is_keyerror(root):
+    (root / "chat").mkdir(parents=True)
+    (root / "chat" / "aaaaaaaaaaaa.json").write_text("{nope")
+    (root / "chat" / "bbbbbbbbbbbb.json").write_text('{"id": "bbbbbbbbbbbb"}')
+    for i in ("aaaaaaaaaaaa", "bbbbbbbbbbbb"):
+        with pytest.raises(KeyError):
+            chats.load(i)
