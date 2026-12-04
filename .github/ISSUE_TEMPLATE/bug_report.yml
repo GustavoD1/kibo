@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in Kibo does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Kibo. English or Spanish are both fine.
+        **Never paste passwords, API keys, or anything from your `privado/` folder.** Security problems go to a
+        [private advisory](https://github.com/GustavoD1/kibo/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Kibo did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `kibo` in ...
+        2. Ask "..."
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac, RAM and macOS version
+      placeholder: MacBook Pro M1 Pro, 16 GB, macOS 26.1
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kibo version
+      description: The `kibo` line of `uv tool list`.
+      placeholder: kibo v0.2.0
+    validations:
+      required: true
+  - type: textarea
+    id: estado
+    attributes:
+      label: Output of `kibo --estado`
+      description: Shows RAM, models and what is loaded.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error or terminal output
+      render: text
