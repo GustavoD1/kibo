@@ -1,0 +1,273 @@
+"""Local REST + WebSocket API for the desktop app. Listens on 127.0.0.1 only; every /api route needs the token."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.metadata
+import json
+import secrets
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel
+
+from .. import core, memory, npu, skills
+from .. import server as model_server
+from . import chats, library
+from .runner import Busy, Runner
+
+WEB = Path(__file__).parent / "web"
+MAX_UPLOAD = 50 * 1024 * 1024
+
+
+class NewChat(BaseModel):
+    mode: str
+    folder: str | None = None
+
+
+class Message(BaseModel):
+    text: str
+    files: list[str] = []
+
+
+class Feedback(BaseModel):
+    sentiment: str
+    text: str = ""
+
+
+class Settings(BaseModel):
+    model: str | None = None
+    speak: bool | None = None
+    details: bool | None = None
+
+
+class Answer(BaseModel):
+    id: str
+    value: str
+
+
+class Voice(BaseModel):
+    chat: str
+
+
+class Decide(BaseModel):
+    file: str
+    decision: str
+    note: str = ""
+
+
+def _editable() -> bool:
+    """True when kibo is installed in editable mode: pip/uv write direct_url.json with dir_info.editable."""
+    try:
+        raw = importlib.metadata.distribution("kibo").read_text("direct_url.json")
+        return bool(raw and json.loads(raw).get("dir_info", {}).get("editable"))
+    except importlib.metadata.PackageNotFoundError:
+        return False
+
+
+def create_app(token: str, runner: Runner | None = None) -> FastAPI:
+    queues: set[asyncio.Queue] = set()
+    loop_box: list[asyncio.AbstractEventLoop] = []
+
+    @asynccontextmanager
+    async def lifespan(_):
+        loop_box[:] = [asyncio.get_running_loop()]
+        yield
+        # uvicorn re-raises SIGTERM after a graceful exit, so cleanup must happen here, not after server.run()
+        try:
+            app.state.runner.stop()
+            app.state.runner.join(2)  # let the stopped turn save its chat
+        finally:
+            model_server.stop_mine_if_idle()  # the terminal may be using the server we started
+
+    def emit(ev: dict) -> None:  # called from the runner's worker thread
+        if loop_box:
+            for q in list(queues):
+                loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
+
+    app = FastAPI(title="Kibo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.emit = emit
+    app.state.runner = runner = runner or Runner(emit)
+
+    @app.exception_handler(KeyError)
+    async def _404(_, e):
+        return JSONResponse({"detail": f"no existe: {e.args[0] if e.args else ''}"}, 404)
+
+    @app.exception_handler(ValueError)
+    async def _400(_, e):
+        return JSONResponse({"detail": str(e)}, 400)
+
+    @app.exception_handler(Busy)
+    async def _409(_, e):
+        return JSONResponse({"detail": "Kibo está ocupado con otra respuesta"}, 409)
+
+    def auth(request: Request) -> None:
+        got = request.query_params.get("t") or request.headers.get("authorization", "").removeprefix("Bearer ")
+        if not secrets.compare_digest(got.encode(), token.encode()):
+            raise HTTPException(401, "token no válido")
+
+    api = APIRouter(prefix="/api", dependencies=[Depends(auth)])
+
+    @api.get("/status")
+    def status():
+        cur = model_server.current()
+        return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
+                "loaded": cur, "npu": npu.available(), "dev": _editable()}
+
+    @api.get("/commands")
+    def commands(folder: int = 0):
+        from ..__main__ import commands_app
+        names = skills.slash_names()
+        builtin = commands_app(bool(folder), with_skills=False)
+        return [{"name": n, "desc": d, "kind": "skill" if n[1:] in names and n not in builtin else "command"}
+                for n, d in commands_app(bool(folder)).items()]
+
+    @api.get("/chats")
+    def list_chats(mode: str):
+        return chats.list_chats(mode)
+
+    @api.post("/chats")
+    def new_chat(b: NewChat):
+        folder = b.folder
+        if b.mode == "core":
+            if not folder:
+                raise HTTPException(400, "Elige una carpeta para el modo Core")
+            try:
+                folder = str(core.open_folder(folder).root)
+            except SystemExit as e:  # open_folder reports bad folders by exiting
+                raise HTTPException(400, str(e).strip()) from None
+        c = chats.new(b.mode, folder)
+        chats.save(c)
+        return asdict(c)
+
+    @api.get("/chats-usage")
+    def usage():
+        return {"bytes": chats.usage_bytes(), "notice_due": chats.notice_due()}
+
+    @api.post("/chats-notice-seen")
+    def notice_seen():
+        chats.mark_notice_seen()
+        return {"ok": True}
+
+    @api.get("/chats/{chat_id}")
+    def get_chat(chat_id: str):
+        return asdict(chats.load(chat_id))
+
+    @api.delete("/chats/{chat_id}", status_code=204)
+    def delete_chat(chat_id: str):
+        runner.forget(chat_id)
+        chats.delete(chat_id)
+        return Response(status_code=204)
+
+    @api.put("/chats/{chat_id}/files/{name}")
+    async def put_file(chat_id: str, name: str, request: Request):
+        too_big = HTTPException(413, "el archivo pesa más de 50 MB")
+        if int(request.headers.get("content-length") or 0) > MAX_UPLOAD:
+            raise too_big
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_UPLOAD:
+                raise too_big
+        return {"name": await run_in_threadpool(chats.add_file, chat_id, name, bytes(data))}
+
+    @api.post("/chats/{chat_id}/messages")
+    def message(chat_id: str, b: Message):
+        return {"turn": runner.submit(chat_id, b.text, b.files)}
+
+    @api.post("/chats/{chat_id}/feedback")
+    def feedback(chat_id: str, b: Feedback):
+        from ..__main__ import record_feedback
+        if b.sentiment not in ("bien", "mal", "positive", "negative"):
+            raise ValueError("sentiment: bien o mal")
+        positive = b.sentiment in ("bien", "positive")
+        if not b.text.strip():  # feedback() records nothing without text
+            raise ValueError("Dime qué te ha gustado" if positive else "Dime qué cambiar")
+        ok, msg = record_feedback(b.text, "positive" if positive else "negative")
+        return {"ok": ok, "message": msg}
+
+    @api.post("/stop")
+    def stop():
+        runner.stop()
+        return {"ok": True}
+
+    @api.post("/answer")
+    def answer(b: Answer):
+        return {"ok": runner.answer(b.id, b.value)}
+
+    @api.post("/voice")
+    def voice(b: Voice):
+        return {"turn": runner.voice(b.chat)}
+
+    @api.post("/settings")
+    def settings(b: Settings):
+        return runner.settings(b.model, b.speak, b.details)
+
+    @api.get("/skills")
+    def get_skills():
+        return library.list_skills()
+
+    @api.post("/skills")
+    def add_skill(draft: dict):
+        return {"file": library.add_skill(draft)}
+
+    @api.get("/plans")
+    def plans():
+        return library.list_plans()
+
+    @api.get("/proposals")
+    def proposals():
+        return library.list_proposals()
+
+    @api.post("/proposals/decide")
+    def decide(b: Decide):
+        library.decide(b.file, b.decision, b.note)
+        return {"ok": True}
+
+    app.include_router(api)
+
+    @app.websocket("/api/events")
+    async def events(ws: WebSocket):
+        got = ws.query_params.get("t") or ws.headers.get("authorization", "").removeprefix("Bearer ")
+        if not secrets.compare_digest(got.encode(), token.encode()):
+            await ws.accept()  # closing before accept reaches the client as an HTTP 403, not 4401
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        q: asyncio.Queue = asyncio.Queue()
+        queues.add(q)
+        recv = asyncio.ensure_future(ws.receive())
+        get = None
+        try:
+            while True:
+                get = asyncio.ensure_future(q.get())
+                await asyncio.wait({recv, get}, return_when=asyncio.FIRST_COMPLETED)
+                if get.done():
+                    await ws.send_json(get.result())
+                else:
+                    get.cancel()
+                if recv.done():
+                    if recv.result()["type"] == "websocket.disconnect":
+                        break
+                    recv = asyncio.ensure_future(ws.receive())  # ignore client messages
+        except Exception:  # noqa: BLE001  (client went away)
+            pass
+        finally:
+            recv.cancel()
+            if get:
+                get.cancel()
+            queues.discard(q)
+
+    @app.get("/")
+    def index():
+        dist = WEB / "dist" / "index.html"
+        return FileResponse(dist if dist.exists() else WEB / "index.html")
+
+    if (WEB / "dist").is_dir():
+        from fastapi.staticfiles import StaticFiles
+        app.mount("/", StaticFiles(directory=WEB / "dist"), name="static")
+    return app

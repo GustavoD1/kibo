@@ -59,3 +59,51 @@ def _no_embedding_model(monkeypatch):
     from kibo import delegate  # noqa: F401 (puts the vault tools on sys.path)
     import index
     monkeypatch.setattr(index, "embed", lambda texts, batch=16: np.zeros((len(texts), 768), np.float32))
+
+
+class RecordingSink:
+    """Stands in for the app: records (name, args, kwargs) of every ui call; `ask` returns `reply`."""
+
+    def __init__(self, reply: str = "s"):
+        self.calls, self.reply = [], reply
+
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            self.calls.append((name, args, kwargs))
+            return self.reply if name == "ask" else None
+        return call
+
+    def update(self, msg):
+        self.calls.append(("thinking_update", (msg,), {}))
+
+    def thinking(self, msg):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def cm():
+            self.calls.append(("thinking", (msg,), {}))
+            yield self
+        return cm()
+
+
+@pytest.fixture
+def capsys_console():
+    """ui.console writes to a StringIO (returned); console and sink are restored afterwards."""
+    import io
+    from rich.console import Console
+    from kibo import ui
+    ui.set_sink(None)
+    old, buf = ui.console, io.StringIO()
+    ui.console = Console(file=buf, width=100)
+    yield buf
+    ui.console = old
+    ui.set_sink(None)
+
+
+@pytest.fixture
+def rec_sink():
+    from kibo import ui
+    sink = RecordingSink()
+    ui.set_sink(sink)
+    yield sink
+    ui.set_sink(None)

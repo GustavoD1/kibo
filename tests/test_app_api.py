@@ -1,0 +1,168 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from kibo import server
+from kibo.app import api, library
+from kibo.app.runner import Busy
+from kibo.config import VAULT
+
+T = "tok"
+H = {"Authorization": f"Bearer {T}"}
+
+
+class FakeRunner:
+    def __init__(self):
+        self.forgot = []
+
+    def submit(self, chat_id, text, files):
+        raise Busy()
+
+    def forget(self, chat_id):
+        self.forgot.append(chat_id)
+
+    def stop(self):
+        pass
+
+    def join(self, timeout):
+        pass
+
+
+@pytest.fixture
+def fake():
+    return FakeRunner()
+
+
+@pytest.fixture
+def client(fake):
+    return TestClient(api.create_app(T, fake))
+
+
+def test_auth(client):
+    assert client.get("/api/status").status_code == 401
+    assert client.get("/api/status", headers={"Authorization": "Bearer x"}).status_code == 401
+    assert client.get("/").status_code == 200  # the static page needs no token
+    with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect("/api/events") as ws:
+        ws.receive_json()
+    assert e.value.code == 4401
+
+
+def test_status(client):
+    r = client.get("/api/status", headers=H)
+    assert r.status_code == 200 and r.json()["version"]
+
+
+def test_bad_folder(client):
+    r = client.post("/api/chats", headers=H, json={"mode": "core", "folder": str(Path.home())})
+    assert r.status_code == 400 and "carpeta personal" in r.json()["detail"]
+
+
+def test_busy_and_delete(client, fake):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    r = client.post(f"/api/chats/{c['id']}/messages", headers=H, json={"text": "hola"})
+    assert r.status_code == 409 and r.json()["detail"] == "Kibo está ocupado con otra respuesta"
+    assert client.delete(f"/api/chats/{c['id']}", headers=H).status_code == 204
+    assert fake.forgot == [c["id"]]
+    assert client.get(f"/api/chats/{c['id']}", headers=H).status_code == 404
+
+
+def test_decide_outside(client):
+    r = client.post("/api/proposals/decide", headers=H, json={"file": "../AGENTS.md", "decision": "approve"})
+    assert r.status_code == 400
+
+
+def test_decide_inside():
+    p = VAULT / "propuestas" / "t-prop.md"
+    p.write_text("---\ntype: proposal\nkind: system\nstatus: pending\ncreated: 2026-12-01\napproved:\n---\n# Prueba\n")
+    try:
+        assert any(x["file"] == "propuestas/t-prop.md" for x in library.list_proposals())
+        library.decide("propuestas/t-prop.md", "approve", "vale")
+        text = p.read_text()
+        assert "status: approved" in text and "approved: 20" in text and "vale (desde la app)" in text
+    finally:
+        p.unlink()
+
+
+def test_add_skill(client):
+    d = {"name": "preparar-examen", "title": "Preparar examen", "summary": "Prepara un examen.", "trigger": "al pedirlo",
+         "keywords": ["preparar examen", "estudiar para"], "tools": ["search"], "weight": "routine",
+         "inputs": ["tema"], "steps": ["Buscar notas", "Resumir", "Preguntar"], "output": "Un resumen.", "never": ["Inventar"]}
+    path = VAULT / "sistema" / "skills" / "preparar-examen.md"
+    try:
+        r = client.post("/api/skills", headers=H, json=d)
+        assert r.status_code == 200, r.text
+        assert path.exists()
+        assert any(s["name"] == "preparar-examen" for s in client.get("/api/skills", headers=H).json()["mine"])
+        assert client.post("/api/skills", headers=H, json=d).status_code == 400
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_commands(client):
+    names = {c["name"]: c for c in client.get("/api/commands?folder=0", headers=H).json()}
+    assert "/plan" in names and names["/query-vault"]["kind"] == "skill"
+
+
+def test_events_fanout():
+    app = api.create_app(T)  # real Runner, only its emit is used
+    with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}") as ws:
+        app.state.emit({"type": "info", "turn": "t1"})
+        assert ws.receive_json() == {"type": "info", "turn": "t1"}
+
+
+def test_upload_too_big(client, monkeypatch):
+    monkeypatch.setattr(api, "MAX_UPLOAD", 10)
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 11).status_code == 413
+    assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 5).json() == {"name": "a.txt"}
+
+
+def test_core_needs_folder(client):
+    r = client.post("/api/chats", headers=H, json={"mode": "core"})
+    assert r.status_code == 400 and "Elige una carpeta" in r.json()["detail"]
+
+
+def test_decide_twice_is_refused():
+    p = VAULT / "propuestas" / "t-prop2.md"
+    p.write_text("---\ntype: proposal\nkind: system\nstatus: pending\ncreated: 2026-12-01\napproved:\n---\n# Prueba\n")
+    try:
+        library.decide("propuestas/t-prop2.md", "approve", "vale")
+        with pytest.raises(ValueError, match="ya está decidida"):
+            library.decide("propuestas/t-prop2.md", "reject", "no")
+        assert p.read_text().count("## Decision") == 1 and "status: approved" in p.read_text()
+    finally:
+        p.unlink()
+
+
+def test_docs_are_off(client):
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert client.get(path).status_code == 404
+
+
+def test_feedback_reports_outcome(client, monkeypatch):
+    from kibo import __main__ as main
+    r = client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "mal", "text": " "})
+    assert r.status_code == 400 and r.json()["detail"] == "Dime qué cambiar"
+    assert client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "bien"}).status_code == 400
+    monkeypatch.setattr(main, "VAULT", Path("/nonexistent"))  # no action log today: nothing to attach it to
+    r = client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "mal", "text": "más corto"})
+    assert r.json() == {"ok": False, "message": "No hay ninguna respuesta de hoy a la que asociar el comentario."}
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_shutdown_stops_the_model_server_only_when_idle(fake, monkeypatch, tmp_path, busy):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    calls = []
+    monkeypatch.setattr(server, "stop", lambda only_mine=False: calls.append(only_mine))
+    held = open(tmp_path / "model.lock", "w")
+    if busy:  # another Kibo (the terminal) is answering with the model
+        import fcntl
+        fcntl.flock(held, fcntl.LOCK_EX)
+    try:
+        with TestClient(api.create_app(T, fake)):
+            pass
+    finally:
+        held.close()
+    assert calls == ([] if busy else [True])

@@ -1,6 +1,6 @@
 __pycache__/
 .venv/
-dist/
+/dist/
 *.egg-info/
 .DS_Store
 native/afm/afm
