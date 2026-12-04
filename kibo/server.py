@@ -1,4 +1,4 @@
-"""Start, reuse or switch the local mlx_lm.server so only one model is loaded at a time."""
+"""Start, reuse or switch the local model server (mlx_lm, or mlx_vlm for images) so only one model is loaded at a time."""
 
 from __future__ import annotations
 
@@ -142,34 +142,39 @@ def watchdog() -> None:
             return
 
 
-def ensure(profile: Profile, timeout: float = 300) -> None:
-    """Make sure the server is up with this profile's model, restarting it to free the old one."""
+def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None:
+    """Make sure the server is up with this profile's model, restarting it to free the old one.
+    vision=True serves the same model with mlx_vlm.server (image turns) on the same port: never two models."""
+    kind = "vision" if vision else "text"
+    name = "mlx_vlm.server" if vision else "mlx_lm.server"
     cur = current()
-    if cur and cur["model"] == profile.model and _ready():
+    if cur and cur["model"] == profile.model and cur.get("kind", "text") == kind and _ready():
         return
     stop()
     STATE_DIR.mkdir(exist_ok=True)
-    proc = subprocess.Popen(
-        [str(PYTHON), "-m", "mlx_lm", "server", "--model", profile.model, "--host", HOST, "--port", str(PORT),
-         # Bounded KV prompt cache: unbounded, it grew to ~4 GB and crashed the foco model (Metal OOM).
-         "--prompt-cache-size", "2", "--prompt-cache-bytes", str(1 << 30),
-         "--decode-concurrency", "1", "--prompt-concurrency", "1",
-         # 8-bit KV cache past 2K tokens (about half the context memory) where the model supports it.
-         *(["--kv-bits", str(profile.kv_bits), "--quantized-kv-start", "2048"] if profile.kv_bits else [])],
-        stdout=open(LOG, "a"), stderr=subprocess.STDOUT, start_new_session=True,
-    )
+    # 8-bit KV cache past 2K tokens (about half the context memory) where the model supports it.
+    kv = ["--kv-bits", str(profile.kv_bits), "--quantized-kv-start", "2048"] if profile.kv_bits else []
+    if vision:
+        argv = [str(PYTHON), "-m", "mlx_vlm.server", "--model", profile.model, "--host", HOST, "--port", str(PORT),
+                *kv]
+    else:
+        argv = [str(PYTHON), "-m", "mlx_lm", "server", "--model", profile.model, "--host", HOST, "--port", str(PORT),
+                # Bounded KV prompt cache: unbounded, it grew to ~4 GB and crashed the foco model (Metal OOM).
+                "--prompt-cache-size", "2", "--prompt-cache-bytes", str(1 << 30),
+                "--decode-concurrency", "1", "--prompt-concurrency", "1", *kv]
+    proc = subprocess.Popen(argv, stdout=open(LOG, "a"), stderr=subprocess.STDOUT, start_new_session=True)
     now = time.time()
     dog = subprocess.Popen([str(PYTHON), "-c", "from kibo.server import watchdog; watchdog()"],
                            cwd=str(STATE_DIR.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            start_new_session=True)
     STATE.write_text(json.dumps({"pid": proc.pid, "model": profile.model, "profile": profile.name,
-                                 "est_gb": profile.est_gb, "started": now, "last_used": now,
+                                 "est_gb": profile.est_gb, "kind": kind, "started": now, "last_used": now,
                                  "owner": os.getpid(), "watchdog": dog.pid}))
     start = time.time()
     while time.time() - start < timeout:
         if proc.poll() is not None:
-            raise RuntimeError(f"mlx_lm.server exited; see {LOG}")
+            raise RuntimeError(f"{name} exited; see {LOG}")
         if _ready():
             return
         time.sleep(0.5)
-    raise TimeoutError("mlx_lm.server did not start in time")
+    raise TimeoutError(f"{name} did not start in time")
