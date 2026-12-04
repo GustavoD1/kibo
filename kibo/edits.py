@@ -21,7 +21,6 @@ import json
 import os
 import re
 import shutil
-import sys
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -742,15 +741,13 @@ def review(st: Staging) -> list[str]:
         return []
     changes = list(st.changes.values())
     st.clear()
-    if not sys.stdin.isatty():
+    if not ui.interactive():
         ui.warn(f"He preparado {len(changes)} cambio(s) en archivos, pero escribirlos necesita tu «sí» en el chat "
                 "(kibo, sin argumentos). No he tocado nada.")
         return []
     yes, all_yes = [], False
     for ch in changes:
-        from rich.syntax import Syntax
-        ui.console.print(ui.Panel(Syntax(preview(ch), "diff", theme="ansi_dark", word_wrap=True),
-                                  title=title(st.ws, ch), title_align="left", border_style="dim", padding=(0, 1)))
+        ui.panel(preview(ch), title(st.ws, ch), "diff")
         if all_yes:
             yes.append(ch)
             continue
