@@ -311,7 +311,7 @@ def show_sources() -> None:
 
 def logo() -> Text:
     """Minimal ninja head: dark hood, eye slit, red headband with its knot tails."""
-    H, B, S, E = f"{HOOD}", f"{BAND}", f"on {SKIN}", f"bold #1f2430 on {SKIN}"
+    H, B, E = f"{HOOD}", f"{BAND}", f"bold #1f2430 on {SKIN}"
     rows = [
         [("    ▄▄██████▄▄    ", H)],
         [("  ▄████████████▄  ", H)],

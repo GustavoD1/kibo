@@ -6,7 +6,6 @@ import os
 import re
 import unicodedata
 from datetime import datetime
-from pathlib import Path
 
 from lint import EXCLUDED_DIRS, SECRET_PATTERNS, is_excluded, md_files, norm, parse_frontmatter  # noqa: F401
 

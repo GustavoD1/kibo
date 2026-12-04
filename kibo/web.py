@@ -20,7 +20,7 @@ import httpx
 
 warnings.filterwarnings("ignore", message=".*SOCKS support.*")
 
-from .config import TOOLS_DIR
+from .config import TOOLS_DIR  # noqa: E402 (after the warnings filter on purpose)
 
 sys.path.insert(0, str(TOOLS_DIR))
 from vaultlib import find_secret, today_str  # noqa: E402
