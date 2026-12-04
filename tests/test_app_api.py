@@ -40,8 +40,8 @@ def test_auth(client):
     assert client.get("/api/status").status_code == 401
     assert client.get("/api/status", headers={"Authorization": "Bearer x"}).status_code == 401
     assert client.get("/").status_code == 200  # the static page needs no token
-    with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect("/api/events"):
-        pass
+    with pytest.raises(WebSocketDisconnect) as e, client.websocket_connect("/api/events") as ws:
+        ws.receive_json()
     assert e.value.code == 4401
 
 
@@ -105,3 +105,15 @@ def test_events_fanout():
     with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}") as ws:
         app.state.emit({"type": "info", "turn": "t1"})
         assert ws.receive_json() == {"type": "info", "turn": "t1"}
+
+
+def test_upload_too_big(client, monkeypatch):
+    monkeypatch.setattr(api, "MAX_UPLOAD", 10)
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 11).status_code == 413
+    assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 5).json() == {"name": "a.txt"}
+
+
+def test_core_needs_folder(client):
+    r = client.post("/api/chats", headers=H, json={"mode": "core"})
+    assert r.status_code == 400 and "Elige una carpeta" in r.json()["detail"]

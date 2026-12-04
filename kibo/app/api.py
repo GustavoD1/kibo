@@ -6,10 +6,12 @@ import asyncio
 import importlib.metadata
 import json
 import secrets
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
@@ -71,12 +73,20 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     queues: set[asyncio.Queue] = set()
     loop_box: list[asyncio.AbstractEventLoop] = []
 
+    @asynccontextmanager
+    async def lifespan(_):
+        loop_box[:] = [asyncio.get_running_loop()]
+        yield
+        # uvicorn re-raises SIGTERM after a graceful exit, so cleanup must happen here, not after server.run()
+        app.state.runner.stop()
+        model_server.stop(only_mine=True)
+
     def emit(ev: dict) -> None:  # called from the runner's worker thread
         if loop_box:
             for q in list(queues):
                 loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
 
-    app = FastAPI(title="Kibo")
+    app = FastAPI(title="Kibo", lifespan=lifespan)
     app.state.emit = emit
     app.state.runner = runner = runner or Runner(emit)
 
@@ -120,7 +130,9 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/chats")
     def new_chat(b: NewChat):
         folder = b.folder
-        if b.mode == "core" and folder:
+        if b.mode == "core":
+            if not folder:
+                raise HTTPException(400, "Elige una carpeta para el modo Core")
             try:
                 folder = str(core.open_folder(folder).root)
             except SystemExit as e:  # open_folder reports bad folders by exiting
@@ -150,10 +162,15 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.put("/chats/{chat_id}/files/{name}")
     async def put_file(chat_id: str, name: str, request: Request):
-        data = await request.body()
-        if len(data) > MAX_UPLOAD:
-            raise HTTPException(413, "el archivo pesa más de 50 MB")
-        return {"name": chats.add_file(chat_id, name, data)}
+        too_big = HTTPException(413, "el archivo pesa más de 50 MB")
+        if int(request.headers.get("content-length") or 0) > MAX_UPLOAD:
+            raise too_big
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_UPLOAD:
+                raise too_big
+        return {"name": await run_in_threadpool(chats.add_file, chat_id, name, bytes(data))}
 
     @api.post("/chats/{chat_id}/messages")
     def message(chat_id: str, b: Message):
@@ -211,18 +228,29 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     async def events(ws: WebSocket):
         got = ws.query_params.get("t") or ws.headers.get("authorization", "").removeprefix("Bearer ")
         if not secrets.compare_digest(got.encode(), token.encode()):
-            await ws.close(4401)
+            await ws.accept()  # closing before accept reaches the client as an HTTP 403, not 4401
+            await ws.close(code=4401)
             return
         await ws.accept()
-        loop_box[:] = [asyncio.get_running_loop()]
         q: asyncio.Queue = asyncio.Queue()
         queues.add(q)
+        recv = asyncio.ensure_future(ws.receive())
         try:
             while True:
-                await ws.send_json(await q.get())
+                get = asyncio.ensure_future(q.get())
+                await asyncio.wait({recv, get}, return_when=asyncio.FIRST_COMPLETED)
+                if get.done():
+                    await ws.send_json(get.result())
+                else:
+                    get.cancel()
+                if recv.done():
+                    if recv.result()["type"] == "websocket.disconnect":
+                        break
+                    recv = asyncio.ensure_future(ws.receive())  # ignore client messages
         except Exception:  # noqa: BLE001  (client went away)
             pass
         finally:
+            recv.cancel()
             queues.discard(q)
 
     @app.get("/")

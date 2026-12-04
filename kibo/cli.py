@@ -127,21 +127,15 @@ def serve(args: list[str]) -> int:
 
     import uvicorn
 
-    from . import server as model_server
     from .app.api import create_app
-    port = int(args[args.index("--port") + 1]) if "--port" in args else 0
-    if not port:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
+    sock = socket.socket()  # keep the bound socket for uvicorn: no race between picking and binding the port
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", int(args[args.index("--port") + 1]) if "--port" in args else 0))
+    port = sock.getsockname()[1]
     token = secrets.token_urlsafe(32)
     app = create_app(token)
     print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)
-    try:
-        uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")).run()
-    finally:
-        app.state.runner.stop()
-        model_server.stop(only_mine=True)
+    uvicorn.Server(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)).run(sockets=[sock])
     return 0
 
 
