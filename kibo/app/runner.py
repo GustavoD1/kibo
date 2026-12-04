@@ -210,9 +210,12 @@ class Runner:
             self._sessions.pop(chat.id, None)
             return
         docs, images = self._attachments(chat.id, files)
-        if images or (session.images and not text.startswith("/") and session.follow_up(text)):
-            from .. import vision  # a photo, or a follow-up about the last one: the vision server stays loaded
-            vision.answer(text + docs, images or [Path(p) for p in session.images], session)
+        from .. import vision
+        if images or vision.stays_on_photo(text, session):  # a follow-up keeps the vision server loaded
+            out = vision.answer(text + docs, images or [Path(p) for p in session.images], session)
+            if out and ui.settings["speak"]:  # run_line speaks text turns; this one skips it
+                from .. import voice
+                voice.speak(out)
             return
         session.images = []
         # run_line speaks normal turns itself, so the runner does not

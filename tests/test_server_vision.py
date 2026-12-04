@@ -67,3 +67,17 @@ def test_missing_kind_reads_as_text(spawned):
     _state()  # a server started before this version
     server.ensure(P)
     assert spawned == []
+
+
+def test_watchdog_exits_when_its_server_was_replaced(monkeypatch):
+    stopped = []
+    monkeypatch.setattr(server.time, "sleep", lambda s: None)
+    monkeypatch.setattr(server, "current", lambda: {"pid": 2, "profile": "diario", "last_used": 0})
+    monkeypatch.setattr(server, "stop", lambda only_mine=False: stopped.append(1))
+    server.watchdog(1)  # started for server 1; server 2 has its own watchdog
+    assert stopped == []
+
+
+def test_ensure_starts_watchdog_for_its_server(spawned):
+    server.ensure(P)
+    assert any(f"watchdog({FakeProc.pid})" in " ".join(map(str, argv)) for argv in spawned[1:])

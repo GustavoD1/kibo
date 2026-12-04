@@ -155,3 +155,40 @@ def test_answer_same_stem_images_both_sent(turn, tmp_path):
     vision.answer("¿qué es?", [a, tmp_path / "foto.jpg"], Session())
     datas = [b.data for b in fake.calls[0][0][1:]]
     assert len(datas) == 2 and datas[0] != datas[1]
+
+
+def test_stays_on_photo(monkeypatch):
+    from kibo.agent import Session
+    s = Session(turns=[("¿qué es esto?", "Una planta.")], images=["/x.jpg"])
+    monkeypatch.setattr(vision.npu, "available", lambda: True)
+    answers = {"¿cada cuánto se riega?": "ASK", "apunta eso en mi diario": "DO", "vale": "CHAT"}
+    monkeypatch.setattr(vision.npu, "ask", lambda text, instr, timeout=60: next(
+        v for k, v in answers.items() if k in text))
+    assert vision.stays_on_photo("¿cada cuánto se riega?", s)
+    assert not vision.stays_on_photo("apunta eso en mi diario", s)
+    assert not vision.stays_on_photo("vale", s)
+    assert not vision.stays_on_photo("crea una nota con esto", s)   # the router already knows: write-note
+    assert not vision.stays_on_photo("/estado", s)
+    assert not vision.stays_on_photo("¿y el fondo?", Session())      # no photo in this chat
+
+
+def test_stays_on_photo_without_apple_model(monkeypatch):
+    from kibo.agent import Session
+    s = Session(turns=[("¿qué es esto?", "Una planta.")], images=["/x.jpg"])
+    monkeypatch.setattr(vision.npu, "available", lambda: False)
+    assert vision.stays_on_photo("¿y el fondo?", s)       # falls back to the follow-up words
+    assert not vision.stays_on_photo("cuéntame qué proyectos tengo abiertos ahora mismo", s)
+
+
+def test_answer_interrupt_after_busy_clears_busy(turn, monkeypatch):
+    from kibo.agent import Session
+    _, _, touched, imgs, _ = turn
+
+    def touch(busy=False):
+        touched.append(busy)
+        if busy:
+            raise KeyboardInterrupt  # Stop lands right after the server was marked busy
+    monkeypatch.setattr(vision.server, "touch", touch)
+    with pytest.raises(KeyboardInterrupt):
+        vision.answer("¿qué es?", imgs[:1], Session())
+    assert touched[-1] is False

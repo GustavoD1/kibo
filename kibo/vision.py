@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import agent, delegate, lang, memory, router, server, ui, web
+from . import agent, delegate, lang, memory, npu, router, server, ui, web
 from .config import PROFILES, SAFETY_GB, Profile
 
 VISION_EXTRA_GB = 1.6  # image peak minus text peak, Qwen3.5-9B at 1024×768: 7.1 − 5.5 GB (2026-12-04)
@@ -54,6 +54,41 @@ def prepare(src: Path, out_dir: Path) -> Path:
     return out
 
 
+FOLLOW_INSTRUCTIONS = """The user sent a photo and asked about it. Classify their next message with one word.
+ASK: a question or request for more information about what is in the photo (what, which, how much, how, why, \
+when, where, describe, translate, explain).
+DO: an order to save, store, note, write down, add, create, send, email or edit something.
+CHAT: thanks, ok, yes, no, or any other acknowledgement.
+NEW: a question about something else that is not in the photo (the user's notes, calendar, projects, the news).
+Examples:
+Previous: ¿qué planta es esta? New: ¿cada cuánto se riega? -> ASK
+Previous: ¿qué pone en el cartel? New: tradúcelo al inglés -> ASK
+Previous: ¿qué ves? New: dime más -> ASK
+Previous: ¿qué es esto? New: guarda esto en una nota -> DO
+Previous: ¿qué pone? New: mándaselo a Luis -> DO
+Previous: ¿de qué color es? New: gracias -> CHAT
+Previous: ¿qué es? New: perfecto -> CHAT
+Previous: what car is this? New: how much does it cost? -> ASK
+Previous: what is this dish? New: what's on my calendar tomorrow? -> NEW
+Reply with one word: ASK, DO, CHAT or NEW."""
+
+
+def stays_on_photo(text: str, session: agent.Session) -> bool:
+    """Does this message still ask about the chat's last photo? Then the vision server answers it again.
+    Actions (save, note, send…) and new topics go the text way, which has the tools. The Apple model reads the
+    sentence (33/34 on a held-out Spanish/English set, 2026-12-05); without it, the follow-up words decide."""
+    if not session.images or text.startswith("/") or router.route(text).skill != "query-vault":
+        return False
+    if npu.available():
+        prev = session.turns[-1][0] if session.turns else ""
+        try:
+            out = npu.ask(f"Previous: {prev[:300]} New: {text.strip()[:600]} ->", FOLLOW_INSTRUCTIONS, timeout=10)
+            return out.strip().upper().startswith("ASK")
+        except Exception:  # noqa: BLE001
+            pass
+    return session.follow_up(text)
+
+
 def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
     """One turn about photos: no tools, no file changes; chat history plus notes and web as text."""
     from pydantic_ai import BinaryContent
@@ -86,8 +121,8 @@ def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
                      for p in images]
             server.ensure(profile, vision=True)
             st.update("Mirando la foto…")
-            server.touch(busy=True)
             try:
+                server.touch(busy=True)  # inside the try: a Stop right after it must still clear busy
                 result = agent._agent(profile, "query-vault", False, tools=[]).run_sync(
                     [prompt, *parts], message_history=session.messages() or None)
             finally:

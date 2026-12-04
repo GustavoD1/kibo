@@ -359,3 +359,25 @@ def test_vision_bad_image_frees_runner(env, monkeypatch):
     fake(monkeypatch, lambda text, session, folder, confirm=None: session)
     runner.submit(chat.id, "hola", [])  # not Busy
     wait()
+
+
+def test_photo_answer_is_spoken(photo, monkeypatch):
+    from kibo import voice
+    runner, events, wait, chat, d, calls = photo
+    spoken = []
+    monkeypatch.setattr(voice, "speak", lambda text: spoken.append(text))
+    monkeypatch.setitem(ui.settings, "speak", True)
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    assert spoken == ["ok"]
+
+
+def test_action_after_photo_goes_to_text(photo, monkeypatch):
+    from kibo import vision
+    runner, events, wait, chat, d, calls = photo
+    runner.submit(chat.id, "¿qué es?", ["f.jpg"])
+    wait()
+    monkeypatch.setattr(vision, "stays_on_photo", lambda text, session: False)
+    runner.submit(chat.id, "guarda esto en una nota", [])
+    wait()
+    assert calls["line"] == ["guarda esto en una nota"] and len(calls["vision"]) == 1
