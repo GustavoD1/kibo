@@ -88,3 +88,21 @@ def test_terminal_output_is_identical_to_before_the_sink(capsys_console):
         capsys_console.seek(0)
         capsys_console.truncate()
         assert _new(capsys_console, new) == _render(old), name
+
+
+def test_every_ask_with_letters_passes_options():
+    import ast
+    import pathlib
+    for f in ["kibo/edits.py", "kibo/__main__.py"]:
+        for node in ast.walk(ast.parse(pathlib.Path(f).read_text())):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "ask":
+                src = ast.unparse(node)
+                if " = " in src:  # «s = sí · n = no»: lettered questions
+                    assert "options=" in src, src
+
+
+def test_sink_receives_panel_subtitle_and_ask_options(rec_sink):
+    ui.panel("x", "t", "text", "sub")
+    ui.ask("¿q?  s = sí", "s", options=[("s", "Sí")])
+    assert rec_sink.calls[-2] == ("panel", ("x", "t", "text", "sub"), {})
+    assert rec_sink.calls[-1] == ("ask", ("¿q?  s = sí", "s", [("s", "Sí")]), {})
