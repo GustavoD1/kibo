@@ -361,3 +361,23 @@ def test_web_follow_up_query_sees_the_previous_answer(monkeypatch):
                      "cuentame que ha pasado con el descifrado de RSA con respecto a la IA",
                      "un modelo de IA descubrió una vulneración en ML-KEM y ML-DSA")
     assert "ML-KEM" in seen[0]
+
+
+# --- /skill-name runs that skill ---------------------------------------------------------------------------------
+def test_route_force_skill():
+    r = router.route("lo que sea", force_skill="daily-close")
+    assert r.skill == "daily-close" and "skill /daily-close elegida por ti" in r.reasons
+
+
+def test_slash_names_has_core_skills():
+    from kibo import skills
+    assert "query-vault" in skills.slash_names() and "/query-vault" in __import__("kibo.__main__").__main__.commands_app(None)
+
+
+def test_slash_skill_forces_it(monkeypatch):
+    from kibo import __main__ as m
+    seen = []
+    monkeypatch.setattr(m, "handle_one", lambda text, session, forced, **k: seen.append((text, k["force_skill"])))
+    m.run_line("/daily-close hoy", agent.Session(), None)
+    m.run_line("/daily-close", agent.Session(), None)
+    assert seen == [("hoy", "daily-close"), ("Daily close", "daily-close")]
