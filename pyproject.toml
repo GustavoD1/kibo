@@ -1,6 +1,6 @@
 [project]
 name = "kibo"
-version = "0.2.0a1"
+version = "0.2.0"
 description = "Kibo: a local-first personal assistant (foreman) over an Obsidian vault, with folder mode (Kibo Core)"
 readme = "README.md"
 license = "Apache-2.0"
