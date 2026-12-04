@@ -3,6 +3,7 @@
     kibo init [carpeta]            create a vault from the template, pick models for this Mac's RAM
     kibo setup [--descargar] [--nightly HH:MM | --sin-cierre]   Neural Engine helper, models, nightly close
     kibo tool <name> [args…]       vault tools: search, status, new_note, log_action, lint, eval, index, mcp_server
+    kibo serve [--port N]          local API + WebSocket for the desktop app (prints one JSON line: port, token…)
     kibo core [carpeta]            Kibo Core on another folder (plain `kibo` uses the current one)
     kibo [--estado | "pregunta" | …]   Kibo Core: the chat, on the current folder if any (see `kibo --help`)
 """
@@ -117,6 +118,33 @@ def tool(args: list[str]) -> int:
     return subprocess.run([sys.executable, str(TOOLS / f"{args[0]}.py"), *args[1:]]).returncode
 
 
+def serve(args: list[str]) -> int:
+    """Local API for the desktop app: one JSON line {port, token, version, pid} on stdout, then serve until SIGTERM."""
+    import json
+    import secrets
+    import socket
+    from importlib.metadata import version
+
+    import uvicorn
+
+    from . import server as model_server
+    from .app.api import create_app
+    port = int(args[args.index("--port") + 1]) if "--port" in args else 0
+    if not port:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+    token = secrets.token_urlsafe(32)
+    app = create_app(token)
+    print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)
+    try:
+        uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")).run()
+    finally:
+        app.state.runner.stop()
+        model_server.stop(only_mine=True)
+    return 0
+
+
 def setup(args: list[str]) -> int:
     from .config import DATA_DIR, PROFILES, VAULT
     rc = 0
@@ -184,6 +212,8 @@ def main() -> int:
             return init(argv[1:])
         if cmd == "tool":
             return tool(argv[1:])
+        if cmd == "serve":
+            return serve(argv[1:])
         if cmd == "setup":
             return setup(argv[1:])
         if cmd == "core":
