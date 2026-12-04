@@ -203,6 +203,16 @@ def dynamic() -> list[dict]:
     return out
 
 
+def slash_names() -> dict[str, str]:
+    """Every installed skill (core included) for «/name»: name → title (first # heading, else the name)."""
+    out = {}
+    for p in sorted(SKILLS_DIR.glob("*.md")):
+        if not p.name.startswith("_"):
+            m = re.search(r"^# (.+)$", p.read_text(encoding="utf-8"), re.M)
+            out[p.stem] = m.group(1).strip() if m else p.stem
+    return out
+
+
 # ---------- nightly candidates ----------
 
 def write_candidates(day: str, drafts: list[tuple[SkillDraft, str]]) -> str | None:

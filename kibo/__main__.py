@@ -23,6 +23,7 @@ import subprocess
 import sys
 
 from . import agent, delegate, executors, lang, memory, npu, planner, plans, server, ui
+from . import skills as skills_mod
 from .config import TOOLS_DIR, PROFILES, SAFETY_GB, VAULT
 from .router import NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
 
@@ -351,7 +352,7 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
     return f"Plan «{plan.goal}»: {done}/{len(plan.steps)} pasos hechos ({ui.human(plan.file)})."
 
 
-def handle(text: str, session: agent.Session, forced: str | None) -> str | None:
+def handle(text: str, session: agent.Session, forced: str | None, force_skill: str | None = None) -> str | None:
     """Split into steps (deterministic), then plan and run each one with only the tools it needs."""
     lang.set_for(text)  # answer in the language the owner used (default: kibo.toml)
     asked = plans.parse(text)
@@ -378,7 +379,7 @@ def handle(text: str, session: agent.Session, forced: str | None) -> str | None:
     for i, sub in enumerate(steps, 1):
         if len(steps) > 1:
             ui.step(i, len(steps), sub)
-        out = handle_one(sub, session, forced, allow_npu=len(steps) == 1)
+        out = handle_one(sub, session, forced, allow_npu=len(steps) == 1, force_skill=force_skill)
         session.remember(sub, out)
     return out
 
@@ -474,8 +475,8 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
 
 
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
-               local_only: bool = False) -> str | None:
-    r = route(text)
+               local_only: bool = False, force_skill: str | None = None) -> str | None:
+    r = route(text, force_skill)
     if local_only:  # Kibo's own part of a «tú primero, luego Claude» request: never offer to delegate it
         r.delegate = False
     if r.skill == "create-skill":
@@ -667,16 +668,20 @@ def _stop_voice() -> None:
     voice.stop_speaking()
 
 
-def commands_app(folder) -> dict[str, str]:
+def commands_app(folder, with_skills: bool = True) -> dict[str, str]:
     """Slash commands that make sense in the app: the terminal-only ones are out, folder ones in when there is a folder."""
     cmds = {k: v for k, v in ui.COMMANDS.items() if k not in ("/salir", "/ayuda", "/limpiar")}
     if folder:
         from . import core
         cmds = {**core.COMMANDS, **cmds}
-    return cmds
+    if not with_skills:
+        return cmds
+    return {**{f"/{n}": t for n, t in skills_mod.slash_names().items() if f"/{n}" not in cmds}, **cmds}
 
 
-COMMANDS_APP = commands_app(None)  # without a folder; use commands_app(folder) when there is one
+# import-time snapshot without a folder and without skills (no vault read at import);
+# call commands_app(folder) for the live menu, which adds the skills
+COMMANDS_APP = commands_app(None, with_skills=False)
 
 
 def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.Session:
@@ -734,6 +739,9 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
             ui.ok(f"Instaladas: {', '.join(ui.human(d) for d in done)}")
         else:
             ui.info("No hay candidatas marcadas.")
+    elif cmd.startswith("/") and cmd[1:] in (names := skills_mod.slash_names()):
+        mode = ui.MODEL_FORCE[ui.settings["model"]]
+        handle(rest.strip() or names[cmd[1:]], session, mode, force_skill=cmd[1:])
     elif cmd.startswith("/"):
         ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
     else:
