@@ -88,28 +88,32 @@ class Runner:
     def _worker(self, tid, target, chat) -> None:
         prev, stopped = ui._sink, False
         base = len(chat.messages) if chat else 0
-        try:
-            try:
-                with self._lock:
-                    ui.set_sink(self.sink)
-                    self._interruptible = True  # stop() injects KeyboardInterrupt only while this is set
-                self.sink.check_cancel()
-                target(tid)
-            except KeyboardInterrupt:
-                stopped = True
-            except Exception as exc:  # noqa: BLE001
-                log.exception("turn failed")
-                ui.error(f"Algo falló: {exc}")
-        except KeyboardInterrupt:  # a stray interrupt inside the handlers above
-            stopped = True
 
-        def lock_down():
-            with self._lock:
-                self._interruptible = False
+        def body():
+            nonlocal stopped
+            try:
+                try:
+                    with self._lock:
+                        ui.set_sink(self.sink)
+                        self._interruptible = True  # stop() injects KeyboardInterrupt only while this is set
+                    self.sink.check_cancel()
+                    target(tid)
+                except KeyboardInterrupt:
+                    stopped = True
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("turn failed")
+                    ui.error(f"Algo falló: {exc}")
+            finally:
+                with self._lock:
+                    self._interruptible = False
 
         def save():
             if chat and chat.id in self._sessions:
-                self._save(chat, base)
+                try:
+                    self._save(chat, base)
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("could not save chat")
+                    ui.error(f"No he podido guardar el chat: {exc}")
 
         def restore():
             ui.set_sink(prev)
@@ -121,15 +125,19 @@ class Runner:
         def done():
             self._emit({"type": "done", "turn": tid, "stopped": stopped or self.sink._cancelled})
 
-        # Once lock_down has run no new interrupt is injected; at most one already pending can still fire
-        # here, so every step is idempotent and is simply retried.
-        steps, i = [lock_down, save, restore, free, done], 0
-        while i < len(steps):
+        # Body and cleanup are steps of one loop. stop() clears _interruptible right after injecting, so a turn
+        # gets at most one injected KeyboardInterrupt, and every bytecode that can run while the flag is set
+        # (including the loop's own jump) sits inside the try below; after it is consumed the retry is safe.
+        steps, i = [body, save, restore, free, done], 0
+        while True:
             try:
-                steps[i]()
-                i += 1
+                while i < len(steps):
+                    steps[i]()
+                    i += 1
+                break
             except KeyboardInterrupt:
                 stopped = True
+                i = max(i, 1)  # an interrupt escaping the body is not a reason to run it again
             except Exception:  # noqa: BLE001
                 log.exception("turn cleanup failed")
                 i += 1
@@ -211,6 +219,7 @@ class Runner:
             self.sink.cancel()
             if self._interruptible and t.is_alive():
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(t.ident), ctypes.py_object(KeyboardInterrupt))
+                self._interruptible = False  # one injection per turn
         try:
             try:
                 cur = server.current() or {}
