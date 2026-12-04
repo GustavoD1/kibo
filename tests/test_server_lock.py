@@ -1,0 +1,60 @@
+import os
+import subprocess
+import sys
+import time
+
+from kibo import server
+
+CHILD = """
+import fcntl, sys, time
+f = open(sys.argv[1], "w"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close()
+time.sleep(0.5)
+"""
+
+
+def test_second_lock_waits_and_says_so(rec_sink, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    ready = tmp_path / "ready"
+    child = subprocess.Popen([sys.executable, "-c", CHILD, str(tmp_path / "model.lock"), str(ready)])
+    while not ready.exists():
+        time.sleep(0.01)
+    t = time.time()
+    with server.model_lock():
+        waited = time.time() - t
+    child.wait()
+    assert waited >= 0.3
+    assert any(c[0] == "info" and "Otro Kibo" in c[1][0] for c in rec_sink.calls)
+
+
+def test_lock_is_reentrant_and_released(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path / "new")  # missing dir is created
+    with server.model_lock():
+        with server.model_lock():
+            pass
+    with server.model_lock():  # released: taking it again must not block
+        pass
+    assert (tmp_path / "new" / "model.lock").exists()
+
+
+def test_lock_released_on_exception(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    try:
+        with server.model_lock():
+            raise KeyboardInterrupt
+    except KeyboardInterrupt:
+        pass
+    assert server._lock_depth == 0
+    with server.model_lock():
+        pass
+
+
+def test_stop_only_mine_leaves_foreign_server(tmp_path, monkeypatch):
+    state = tmp_path / "server.json"
+    state.write_text('{"pid": 424242, "owner": %d}' % (os.getpid() + 1))
+    killed = []
+    monkeypatch.setattr(server, "STATE", state)
+    monkeypatch.setattr(server, "_alive", lambda pid: True)
+    monkeypatch.setattr(server.os, "kill", lambda *a: killed.append(a))
+    server.stop(only_mine=True)
+    assert killed == [] and state.exists()
