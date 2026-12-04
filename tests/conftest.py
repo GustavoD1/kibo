@@ -89,6 +89,7 @@ def capsys_console():
     import io
     from rich.console import Console
     from kibo import ui
+    ui.set_sink(None)
     old, buf = ui.console, io.StringIO()
     ui.console = Console(file=buf, width=100)
     yield buf

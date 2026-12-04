@@ -752,7 +752,8 @@ def review(st: Staging) -> list[str]:
             yes.append(ch)
             continue
         verb = "Lo borro" if ch.deleted else "Lo creo" if ch.created else "Aplico el cambio"
-        a = ui.ask(f"¿{verb}?  s = sí · n = no" + (" · t = sí a todos" if len(changes) > 1 else ""), "n")
+        a = ui.ask(f"¿{verb}?  s = sí · n = no" + (" · t = sí a todos" if len(changes) > 1 else ""), "n",
+                   options=[("s", "Sí"), ("n", "No"), *([("t", "Sí a todos")] if len(changes) > 1 else [])])
         if a in ("t", "todos"):
             all_yes = True
         if a in ("s", "si", "sí", "y", "yes", "t", "todos"):

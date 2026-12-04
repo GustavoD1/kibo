@@ -58,7 +58,8 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
         prev = delegate.find_previous(text)
     if prev:
         ui.info(f"Ya delegué algo parecido: «{ui.human(prev['file'])}».")
-        if ui.ask("¿Te sirve esa respuesta?  s = sí (por defecto) · n = no", "s") in ("s", "si", "sí", "y"):
+        if ui.ask("¿Te sirve esa respuesta?  s = sí (por defecto) · n = no", "s",
+                  options=[("s", "Sí"), ("n", "No")]) in ("s", "si", "sí", "y"):
             ui.answer(prev["text"], "kibo", 0.0, trace=[f"reutilizada: {prev['file']}"])
             agent.log(text, f"Reused earlier delegated answer {prev['file']}", ["semantic_search"])
             return prev["text"]
@@ -79,7 +80,9 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
     else:
         question = f"No tienes ninguna IA externa automática configurada.  {opts} · n = no"
     while True:
-        choice = ui.ask(question, "n")
+        choice = ui.ask(question, "n", options=[
+            *([("s", f"Sí, a {auto.label}")] if auto and left > 0 else []),
+            *([("m", f"{hand.label} a mano")] if hand else []), ("v", "Ver briefing"), ("n", "No")])
         if choice not in ("v", "ver"):
             break
         ui.say(brief.text, "dim", (1, 4))
@@ -105,7 +108,8 @@ def create_skill_flow(text: str) -> None:
         return
     ext = executors.default()
     who = ui.ask("¿Quién redacta la skill?  l = yo, en local (por defecto)"
-                 + (f" · c = {ext.label}" if ext else ""), "l")
+                 + (f" · c = {ext.label}" if ext else ""), "l",
+                 options=[("l", "Yo, en local"), *([("c", ext.label)] if ext else [])])
     drafter = skills.draft_external if who == "c" and ext and delegate.budget_left() > 0 else skills.draft_local
     draft, fb = None, ""
     for _ in range(4):
@@ -135,7 +139,8 @@ def create_skill_flow(text: str) -> None:
             ui.info("🌐 Esta skill podrá buscar en internet (solo el tema de tu petición, nunca datos personales).")
         for e in errs:
             ui.warn(e)
-        choice = ui.ask("¿Es lo que buscas?  s = guardar · e = cambiar algo · n = descartar", "n")
+        choice = ui.ask("¿Es lo que buscas?  s = guardar · e = cambiar algo · n = descartar", "n",
+                         options=[("s", "Guardar"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in ("s", "si", "sí") and not errs:
             skills.install(draft, "sí (en el chat, tras ver la vista previa)", f"petición del owner: «{text[:120]}»")
             ui.ok(f"Skill guardada. La usaré cuando digas: {', '.join(draft.keywords)}.")
@@ -171,7 +176,8 @@ def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", co
                 agent.log(goal, f"Delegated plan draft to {planner.name}", [planner.name], "ok", planner.name,
                           delegate.tokens(goal) + 2000)
         _show_plan(plan, "Plan propuesto" if not keep else f"Plan rehecho desde el paso {keep + 1}")
-        choice = ui.ask("¿Te vale?  s = sí · e = cambiar algo (añadir, quitar, reasignar) · n = descartar", "n")
+        choice = ui.ask("¿Te vale?  s = sí · e = cambiar algo (añadir, quitar, reasignar) · n = descartar", "n",
+                         options=[("s", "Sí"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in YES:
             return plan
         if choice in ("e", "editar"):
@@ -229,7 +235,9 @@ def resume_plan(session: agent.Session) -> str | None:
         rel = open_[int(k) - 1] if k.isdigit() and 1 <= int(k) <= len(open_[:9]) else rel
     plan = plans.load(rel)
     _show_plan(plan, "Plan pendiente")
-    choice = ui.ask("s = seguir · e = cambiar lo que falta · n = dejarlo como está · x = descartar lo que falta", "s")
+    choice = ui.ask("s = seguir · e = cambiar lo que falta · n = dejarlo como está · x = descartar lo que falta", "s",
+                     options=[("s", "Seguir"), ("e", "Cambiar lo que falta"), ("n", "Dejarlo como está"),
+                              ("x", "Descartar lo que falta")])
     if choice == "x":
         for i in plans.pending_steps(plan):
             plans.decide(plan, i, "rejected", why="descartado en la terminal")
@@ -302,7 +310,8 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
         verb = "¿Lo hago?" if s.owner == plans.LOCAL else f"¿Se lo paso a {who}?"
         extra = "" if s.owner == plans.LOCAL else " · v = ver briefing"
         while True:
-            choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n")
+            choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n", options=[
+                ("s", "Sí"), ("n", "No"), *([("v", "Ver briefing")] if extra else []), ("p", "Parar aquí")])
             if choice != "v" or s.owner == plans.LOCAL:
                 break
             try:
@@ -322,7 +331,8 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
             continue
         plans.decide(plan, i, "failed", err, why=f"falló: {err}")
         ui.error(f"El paso {i + 1} ha fallado: {err}")
-        choice = ui.ask("r = replanificar lo que queda · c = seguir con el siguiente · p = parar", "p")
+        choice = ui.ask("r = replanificar lo que queda · c = seguir con el siguiente · p = parar", "p",
+                         options=[("r", "Replanificar"), ("c", "Seguir con el siguiente"), ("p", "Parar")])
         if choice == "r":
             new = _review_plan(plan.goal, plan, planner, i,
                                f"El paso {i + 1} «{s.title}» falló ({err}). Rehaz los pasos que faltan teniéndolo en cuenta.")

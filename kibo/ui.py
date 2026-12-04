@@ -301,7 +301,7 @@ def step(i: int, n: int, text: str) -> None:  # noqa: D103
 def panel(body: str, title: str = "", kind: str = "text", subtitle: str = "") -> None:
     """A framed block. kind: text | dim | diff. Title and subtitle may carry rich markup."""
     if _sink is not None:
-        return _sink.panel(body, title, kind)
+        return _sink.panel(body, title, kind, subtitle)
     if kind == "diff":
         from rich.syntax import Syntax
         console.print(Panel(Syntax(body, "diff", theme="ansi_dark", word_wrap=True), title=title,
@@ -346,7 +346,7 @@ def thinking(msg: str = "Pensando…"):
     check_cancel()
 
 
-def ask(question: str, default: str = "", options: list[str] | None = None) -> str:
+def ask(question: str, default: str = "", options: list[tuple[str, str]] | None = None) -> str:
     if _sink is not None:
         return _sink.ask(question, default, options)
     from rich.markup import escape
