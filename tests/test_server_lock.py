@@ -17,12 +17,17 @@ def test_second_lock_waits_and_says_so(rec_sink, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "STATE_DIR", tmp_path)
     ready = tmp_path / "ready"
     child = subprocess.Popen([sys.executable, "-c", CHILD, str(tmp_path / "model.lock"), str(ready)])
-    while not ready.exists():
-        time.sleep(0.01)
-    t = time.time()
-    with server.model_lock():
-        waited = time.time() - t
-    child.wait()
+    try:
+        deadline = time.time() + 5
+        while not ready.exists():
+            assert time.time() < deadline and child.poll() is None, "child never took the lock"
+            time.sleep(0.01)
+        t = time.time()
+        with server.model_lock():
+            waited = time.time() - t
+    finally:
+        child.kill()
+        child.wait()
     assert waited >= 0.3
     assert any(c[0] == "info" and "Otro Kibo" in c[1][0] for c in rec_sink.calls)
 
@@ -58,3 +63,22 @@ def test_stop_only_mine_leaves_foreign_server(tmp_path, monkeypatch):
     monkeypatch.setattr(server.os, "kill", lambda *a: killed.append(a))
     server.stop(only_mine=True)
     assert killed == [] and state.exists()
+
+
+def test_one_shot_question_takes_the_lock(tmp_path, monkeypatch):
+    import contextlib
+
+    from kibo import __main__ as cli
+    events = []
+
+    @contextlib.contextmanager
+    def fake_lock():
+        events.append("in")
+        yield
+        events.append("out")
+
+    monkeypatch.setattr(server, "model_lock", fake_lock)
+    monkeypatch.setattr(cli, "handle", lambda *a, **k: events.append("handle"))
+    monkeypatch.setattr(sys, "argv", ["kibo", "hola", "qué", "tal"])
+    assert cli.main() == 0
+    assert events == ["in", "handle", "out"]

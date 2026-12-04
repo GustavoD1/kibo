@@ -896,9 +896,11 @@ def main() -> int:
         if args.dataset:
             res = {"planner": finetune.export_planner(), "diario": finetune.export()}
         elif args.entrenar:
-            res = finetune.train(force=args.forzar, iters=args.iters, target=args.entrenar)
+            with server.model_lock():
+                res = finetune.train(force=args.forzar, iters=args.iters, target=args.entrenar)
         else:
-            res = finetune.compare(args.comparar)
+            with server.model_lock():
+                res = finetune.compare(args.comparar)
         print(json.dumps(res, ensure_ascii=False, indent=1))
         return 0
     if args.mal or args.bien:
@@ -906,7 +908,8 @@ def main() -> int:
         return 0
     if args.consolidar:
         from . import consolidate
-        return consolidate.main()
+        with server.model_lock():
+            return consolidate.main()
     if args.parar:
         server.stop()
         ui.ok("Modelo descargado, memoria liberada.")
@@ -928,7 +931,8 @@ def main() -> int:
         return 0
     if args.texto:
         mode, text = mention(" ".join(args.texto), args.perfil)
-        out = handle(text, session, mode)
+        with server.model_lock():
+            out = handle(text, session, mode)
         if out and ui.settings["speak"]:
             from . import voice
             voice.speak(out)
