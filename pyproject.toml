@@ -39,3 +39,7 @@ packages = ["kibo"]
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]  # real errors only (pyflakes + syntax); style is not enforced
+ignore = ["E741"]                 # short names like `l` are used on purpose
