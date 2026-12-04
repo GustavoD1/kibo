@@ -219,7 +219,9 @@ kibo serve            # prints one JSON line: {"port", "token", "version", "pid"
 ```
 
 It listens only on `127.0.0.1`. Every `/api/*` route and the `/api/events` WebSocket need the token, sent as
-`Authorization: Bearer <token>` or `?t=<token>`. Chats are saved in your vault under `.kibo/chats/`. The interface
+`Authorization: Bearer <token>` or `?t=<token>`. Chats are saved in your vault under `.kibo/chats/`.
+Photos you attach are understood on this Mac by the same Qwen3.5 model, served by `mlx_vlm.server`. They are
+shrunk to 1024 px on the longest side and never sent out. The interface
 and the native window come in later phases: see the [design](docs/superpowers/specs/2026-12-04-kibo-app-design.md).
 
 ## Platforms (roadmap)
@@ -229,13 +231,13 @@ parts already sit behind small seams:
 
 | Part | macOS (today) | Windows / Linux (planned) |
 |---|---|---|
-| Local models | MLX (`mlx_lm.server`) | llama.cpp `llama-server` with GGUF models (same OpenAI-compatible API) |
+| Local models | MLX (`mlx_lm.server`; `mlx_vlm.server` for photos) | llama.cpp `llama-server` with GGUF models (same OpenAI-compatible API) |
 | Semantic search | EmbeddingGemma on MLX | the same model as GGUF, or sentence-transformers |
 | On-device assistant | Apple Intelligence (Neural Engine) | not available: the small local model takes its place |
 | Dictation | WhisperKit | whisper.cpp / faster-whisper |
 | Voice | Piper | Piper |
 | Nightly close | launchd | Task Scheduler / systemd timer |
-| RAM detection, clipboard | sysctl, pbcopy | psutil, clip.exe / wl-copy / xclip |
+| RAM detection, clipboard, photo resizing | sysctl, pbcopy, sips | psutil, clip.exe / wl-copy / xclip, Pillow |
 | Fine-tuning (LoRA) | MLX | later |
 
 ## License

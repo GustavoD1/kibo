@@ -165,8 +165,9 @@ class Runner:
             text = voice.transcribe(wav)
         self._emit({"type": "voice_text", "turn": tid, "text": text})
 
-    def _attachments(self, chat_id: str, files: list[str]) -> str:
-        out = []
+    def _attachments(self, chat_id: str, files: list[str]) -> tuple[str, list[Path]]:
+        """(document text for the prompt, image paths for the vision model)."""
+        out, images = [], []
         for name in files:
             base = chats.ROOT / "files" / chat_id
             path, ext = base / name, Path(name).suffix.lower()
@@ -175,7 +176,7 @@ class Runner:
                     ui.warn(f"Adjunto no válido: {name}")
                     continue
                 if ext in IMAGE_TYPES:
-                    ui.warn("Las fotos llegan en la próxima versión")
+                    images.append(path)
                     continue
                 if ext in TEXT_TYPES:
                     body = path.read_text(encoding="utf-8", errors="replace")
@@ -188,7 +189,7 @@ class Runner:
                 ui.warn(f"No pude leer el adjunto {name}: {exc}")
                 continue
             out.append(f"\n\n[Adjunto: {name}]\n{body[:core.DOC_CHARS]}")
-        return "".join(out)
+        return "".join(out), images
 
     def _session(self, chat):
         if chat.id in self._sessions:
@@ -208,8 +209,17 @@ class Runner:
             ui.error(str(exc))
             self._sessions.pop(chat.id, None)
             return
+        docs, images = self._attachments(chat.id, files)
+        from .. import vision
+        if images or vision.stays_on_photo(text, session):  # a follow-up keeps the vision server loaded
+            out = vision.answer(text + docs, images or [Path(p) for p in session.images], session)
+            if out and ui.settings["speak"]:  # run_line speaks text turns; this one skips it
+                from .. import voice
+                voice.speak(out)
+            return
+        session.images = []
         # run_line speaks normal turns itself, so the runner does not
-        self._sessions[chat.id] = (main.run_line(text + self._attachments(chat.id, files), session, folder), folder)
+        self._sessions[chat.id] = (main.run_line(text + docs, session, folder), folder)
 
     def join(self, timeout: float) -> None:
         """Wait up to `timeout` seconds for the running turn to finish (after stop(), so its chat gets saved)."""
