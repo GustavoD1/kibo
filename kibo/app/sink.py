@@ -12,8 +12,6 @@ from rich.text import Text
 
 from .. import ui
 
-RAW_PANEL_KINDS = {"diff"}  # code: brackets are content, not markup
-
 
 def plain(s: str) -> str:
     try:
@@ -36,7 +34,7 @@ class AppSink:
         self._lock = threading.Lock()
         self._turn: str | None = None
         self._cancelled = False
-        self._questions: dict[str, tuple[threading.Event, list[str]]] = {}
+        self._questions: dict[str, dict] = {}  # qid -> {"ev": Event, "box": [value], "cancelled": bool}
 
     def _emit(self, type: str, **data) -> None:
         self._emit_fn({"type": type, "turn": self._turn, **data})
@@ -48,8 +46,9 @@ class AppSink:
     def cancel(self) -> None:
         with self._lock:
             self._cancelled = True
-            for ev, _ in self._questions.values():
-                ev.set()
+            for q in self._questions.values():
+                q["cancelled"] = True  # per question: a later begin() must not turn this into an answer
+                q["ev"].set()
 
     def check_cancel(self) -> None:
         if self._cancelled:
@@ -60,24 +59,27 @@ class AppSink:
             q = self._questions.pop(qid, None)
         if q is None:
             return False
-        q[1].append(value)
-        q[0].set()
+        q["box"].append(value)
+        q["ev"].set()
         return True
 
     def ask(self, question: str, default: str = "", options: list[tuple[str, str]] | None = None) -> str:
-        qid, ev, box = uuid.uuid4().hex[:8], threading.Event(), []
+        qid, q = uuid.uuid4().hex[:8], {"ev": threading.Event(), "box": [], "cancelled": False}
         with self._lock:
-            self._questions[qid] = (ev, box)
+            if self._cancelled:
+                raise KeyboardInterrupt
+            self._questions[qid] = q
         self._emit("question", id=qid, text=plain(question), default=default,
                    options=None if options is None else [{"key": k, "label": plain(label)} for k, label in options])
         try:
-            while not ev.wait(0.5):
+            while not q["ev"].wait(0.5):  # a timeout loop lets an async KeyboardInterrupt be delivered
                 pass
         finally:
             with self._lock:
                 self._questions.pop(qid, None)
-        self.check_cancel()
-        return (box[0].strip().lower() if box else "") or default
+        if q["cancelled"]:
+            raise KeyboardInterrupt
+        return (q["box"][0].strip().lower() if q["box"] else "") or default
 
     @contextmanager
     def thinking(self, msg: str):
@@ -111,7 +113,7 @@ class AppSink:
         self._emit("step", i=i, n=n, text=plain(text))
 
     def panel(self, body: str, title: str = "", kind: str = "text", subtitle: str = "") -> None:
-        self._emit("panel", title=plain(title), body=body if kind in RAW_PANEL_KINDS else plain(body), kind=kind,
+        self._emit("panel", title=plain(title), body=body, kind=kind,
                    subtitle=plain(subtitle))
 
     def say(self, text: str) -> None:

@@ -6,6 +6,14 @@ from kibo import ui
 from kibo.app.sink import AppSink
 
 
+def wait_events(events, n=1):
+    for _ in range(500):
+        if len(events) >= n:
+            return
+        threading.Event().wait(0.01)
+    raise AssertionError("no event emitted")
+
+
 def make():
     events = []
     return AppSink(events.append), events
@@ -17,10 +25,7 @@ def test_ask_waits_for_answer_question():
     got = []
     t = threading.Thread(target=lambda: got.append(sink.ask("¿Sigo?", "n", [("s", "Sí"), ("n", "No")])))
     t.start()
-    for _ in range(500):
-        if events:
-            break
-        threading.Event().wait(0.01)
+    wait_events(events)
     q = events[0]
     assert q["type"] == "question" and q["turn"] == "t1" and q["default"] == "n"
     assert q["options"] == [{"key": "s", "label": "Sí"}, {"key": "n", "label": "No"}]
@@ -33,13 +38,13 @@ def test_ask_waits_for_answer_question():
 
 def test_ask_empty_value_returns_default():
     sink, events = make()
-    t = threading.Thread(target=lambda: sink.ask("?", "n"))
+    got = []
+    t = threading.Thread(target=lambda: got.append(sink.ask("?", "n")))
     t.start()
-    while not events:
-        threading.Event().wait(0.01)
+    wait_events(events)
     sink.answer_question(events[0]["id"], "  ")
     t.join(timeout=5)
-    assert not t.is_alive()
+    assert not t.is_alive() and got == ["n"]
 
 
 def test_cancel_wakes_ask_with_keyboard_interrupt():
@@ -54,8 +59,7 @@ def test_cancel_wakes_ask_with_keyboard_interrupt():
 
     t = threading.Thread(target=run)
     t.start()
-    while not events:
-        threading.Event().wait(0.01)
+    wait_events(events)
     sink.cancel()
     t.join(timeout=5)
     assert not t.is_alive() and res == ["ki"]
@@ -76,19 +80,19 @@ def test_answer_event_is_cleaned_and_updates_last():
     assert ui.last.sources == ["wiki/concepts/x"]
 
 
-def test_simple_events_strip_markup_and_diff_stays_raw():
+def test_simple_events_strip_markup_but_panel_body_stays_raw():
     sink, events = make()
     sink.begin("t")
     sink.info("[dim]hola[/]")
     sink.step(1, 2, "[bold]x[/]")
-    sink.panel("[a]b", "[b]T[/]", "diff", "")
-    sink.panel("[dim]c[/]", "[b]T[/]", "text", "[i]s[/]")
+    sink.panel("[a]b [x]", "[b]T[/]", "diff", "")
+    sink.panel("[x] hecho", "[b]T[/]", "text", "[i]s[/]")
     sink.say("[red]z[/]")
     sink.clear()
     assert [e["type"] for e in events] == ["info", "step", "panel", "panel", "say"]
     assert events[0]["text"] == "hola" and events[1] == {"type": "step", "turn": "t", "i": 1, "n": 2, "text": "x"}
-    assert events[2]["body"] == "[a]b" and events[2]["title"] == "T"
-    assert events[3]["body"] == "c" and events[3]["title"] == "T" and events[3]["subtitle"] == "s"
+    assert events[2]["body"] == "[a]b [x]" and events[2]["title"] == "T"
+    assert events[3]["body"] == "[x] hecho" and events[3]["title"] == "T" and events[3]["subtitle"] == "s"
 
 
 def test_thinking_updates_and_ends_even_on_error():
@@ -99,3 +103,30 @@ def test_thinking_updates_and_ends_even_on_error():
             raise ValueError
     assert [(e["type"], e.get("text")) for e in events] == [
         ("thinking", "a"), ("thinking", "b…"), ("thinking_end", None)]
+
+
+def test_ask_after_cancel_raises_without_question():
+    sink, events = make()
+    sink.cancel()
+    with pytest.raises(KeyboardInterrupt):
+        sink.ask("?", "n")
+    assert events == []
+
+
+def test_cancel_then_begin_before_waiter_wakes_still_raises():
+    sink, events = make()
+    res = []
+
+    def run():
+        try:
+            res.append(sink.ask("?", "n"))
+        except KeyboardInterrupt:
+            res.append("ki")
+
+    t = threading.Thread(target=run)
+    t.start()
+    wait_events(events)
+    sink.cancel()
+    sink.begin("t2")
+    t.join(timeout=5)
+    assert not t.is_alive() and res == ["ki"]
