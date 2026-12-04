@@ -3,6 +3,7 @@
     kibo init [carpeta]            create a vault from the template, pick models for this Mac's RAM
     kibo setup [--descargar] [--nightly HH:MM | --sin-cierre]   Neural Engine helper, models, nightly close
     kibo tool <name> [args…]       vault tools: search, status, new_note, log_action, lint, eval, index, mcp_server
+    kibo serve [--port N]          local API + WebSocket for the desktop app (prints one JSON line: port, token…)
     kibo core [carpeta]            Kibo Core on another folder (plain `kibo` uses the current one)
     kibo [--estado | "pregunta" | …]   Kibo Core: the chat, on the current folder if any (see `kibo --help`)
 """
@@ -117,6 +118,28 @@ def tool(args: list[str]) -> int:
     return subprocess.run([sys.executable, str(TOOLS / f"{args[0]}.py"), *args[1:]]).returncode
 
 
+def serve(args: list[str]) -> int:
+    """Local API for the desktop app: one JSON line {port, token, version, pid} on stdout, then serve until SIGTERM."""
+    import json
+    import secrets
+    import socket
+    from importlib.metadata import version
+
+    import uvicorn
+
+    from .app.api import create_app
+    sock = socket.socket()  # keep the bound socket for uvicorn: no race between picking and binding the port
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", int(args[args.index("--port") + 1]) if "--port" in args else 0))
+    port = sock.getsockname()[1]
+    sock.listen(128)  # before the JSON line: a client that connects right away is queued, not refused
+    token = secrets.token_urlsafe(32)
+    app = create_app(token)
+    print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)
+    uvicorn.Server(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)).run(sockets=[sock])
+    return 0
+
+
 def setup(args: list[str]) -> int:
     from .config import DATA_DIR, PROFILES, VAULT
     rc = 0
@@ -184,6 +207,8 @@ def main() -> int:
             return init(argv[1:])
         if cmd == "tool":
             return tool(argv[1:])
+        if cmd == "serve":
+            return serve(argv[1:])
         if cmd == "setup":
             return setup(argv[1:])
         if cmd == "core":

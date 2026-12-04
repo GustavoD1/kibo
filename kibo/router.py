@@ -189,18 +189,22 @@ class Route:
     web: object = None               # web.WebContext with current pages, when the question needs them
 
 
-def route(request: str) -> Route:
+def route(request: str, force_skill: str | None = None) -> Route:
     text = fold(request)
     reasons: list[str] = []
-    skill = next((s for s, words in SKILLS if any(w in text for w in words)), DEFAULT_SKILL)
+    skill = force_skill or next((s for s, words in SKILLS if any(w in text for w in words)), DEFAULT_SKILL)
     dyn_weight = None
-    if skill == DEFAULT_SKILL:  # skills Kibo created itself: keywords live in their frontmatter
+    if force_skill:  # «/nombre»: the owner picked the skill, no keyword search
+        reasons.append(f"skill /{force_skill} elegida por ti")
+        from .skills import dynamic
+        dyn_weight = next((sk["weight"] for sk in dynamic() if sk["name"] == force_skill), None)
+    elif skill == DEFAULT_SKILL:  # skills Kibo created itself: keywords live in their frontmatter
         from .skills import dynamic
         for sk in dynamic():
             if any(fold(k) in text for k in sk["keywords"]):
                 skill, dyn_weight = sk["name"], sk["weight"]
                 break
-    if skill == "propose-research" and EXPLICIT_WEB.search(request) and not re.search(
+    if not force_skill and skill == "propose-research" and EXPLICIT_WEB.search(request) and not re.search(
             r"propuesta|propon|aprend", text):  # «investiga en internet X»: answer it now with the web
         skill = DEFAULT_SKILL
     reasons.append(f"skill={skill}")

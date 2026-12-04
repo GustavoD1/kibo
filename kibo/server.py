@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import signal
 import subprocess
+import threading
 import time
 import urllib.request
 
+from . import ui
 from .config import BASE_URL, HOST, PORT, PYTHON, STATE_DIR, Profile
 
 STATE = STATE_DIR / "server.json"
@@ -39,8 +43,71 @@ def _ready() -> bool:
         return False
 
 
-def stop() -> None:
+_lock_guard = threading.Lock()
+_lock_holders: list[object] = []  # one token per open model_lock() in this process
+_lock_file = None
+
+
+@contextlib.contextmanager
+def model_lock():
+    """One user of the model across processes (flock); reentrant inside this process.
+    Waits in short polls so the app's Stop (ui.check_cancel) and Ctrl+C both get through."""
+    # Per-process reentrancy is safe only because the app's Runner runs one turn at a time.
+    global _lock_file
+    me = object()
+    try:  # the token is added inside the try and removed only if present: an async interrupt can't unpair them
+        with _lock_guard:
+            _lock_holders.append(me)
+            if _lock_file is None:
+                STATE_DIR.mkdir(exist_ok=True)
+                _lock_file = open(STATE_DIR / "model.lock", "w")
+                said = False
+                while True:
+                    try:
+                        fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if not said:
+                            ui.info("Otro Kibo está usando el modelo; espero a que termine…")
+                            said = True
+                        ui.check_cancel()
+                        time.sleep(0.2)
+        yield
+    finally:
+        with _lock_guard:
+            if me in _lock_holders:
+                _lock_holders.remove(me)
+            if not _lock_holders and _lock_file is not None:
+                _lock_file.close()  # closing releases the flock
+                _lock_file = None
+
+
+def stop_mine_if_idle() -> None:
+    """Stop the server this process started, unless some Kibo holds the model lock (then the watchdog will)."""
+    # flock is per open file, so our own model_lock would look busy below. The guard is held while waiting for
+    # another Kibo, so outside it a set _lock_file means we really hold the lock. A timeout, not a block: a
+    # cancelled wait leaves within 0.2 s; if the guard stays busy, fall through to the flock test.
+    if _lock_guard.acquire(timeout=1):
+        try:
+            mine = _lock_file is not None
+        finally:
+            _lock_guard.release()
+        if mine:
+            stop(only_mine=True)
+            return
+    STATE_DIR.mkdir(exist_ok=True)
+    with open(STATE_DIR / "model.lock", "w") as f:  # closing releases the flock
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        stop(only_mine=True)  # while holding the lock, so no other Kibo starts using it meanwhile
+
+
+def stop(only_mine: bool = False) -> None:
     cur = current()
+    if only_mine and (cur or {}).get("owner") != os.getpid():
+        return
     if cur:
         os.kill(cur["pid"], signal.SIGTERM)
         for _ in range(50):
@@ -92,11 +159,12 @@ def ensure(profile: Profile, timeout: float = 300) -> None:
         stdout=open(LOG, "a"), stderr=subprocess.STDOUT, start_new_session=True,
     )
     now = time.time()
+    dog = subprocess.Popen([str(PYTHON), "-c", "from kibo.server import watchdog; watchdog()"],
+                           cwd=str(STATE_DIR.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           start_new_session=True)
     STATE.write_text(json.dumps({"pid": proc.pid, "model": profile.model, "profile": profile.name,
-                                 "est_gb": profile.est_gb, "started": now, "last_used": now}))
-    subprocess.Popen([str(PYTHON), "-c", "from kibo.server import watchdog; watchdog()"],
-                     cwd=str(STATE_DIR.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+                                 "est_gb": profile.est_gb, "started": now, "last_used": now,
+                                 "owner": os.getpid(), "watchdog": dog.pid}))
     start = time.time()
     while time.time() - start < timeout:
         if proc.poll() is not None:

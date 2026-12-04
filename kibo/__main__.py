@@ -23,6 +23,7 @@ import subprocess
 import sys
 
 from . import agent, delegate, executors, lang, memory, npu, planner, plans, server, ui
+from . import skills as skills_mod
 from .config import TOOLS_DIR, PROFILES, SAFETY_GB, VAULT
 from .router import NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
 
@@ -33,23 +34,26 @@ def status() -> None:
     ui.status_table(memory.available_gb(), npu.available(), server.current(), PROFILES, SAFETY_GB)
 
 
-def feedback(text: str, sentiment: str) -> None:
-    """Attach the owner's correction or approval to Kibo's last action (learning-loop signal)."""
+def record_feedback(text: str, sentiment: str) -> tuple[bool, str]:
+    """Attach the owner's correction or approval to Kibo's last action (learning-loop signal): (recorded, message)."""
     from vaultlib import today_str
     if not text.strip():
-        ui.warn("Dime qué cambiar: /mal <qué hice mal>")
-        return
+        return False, "Dime qué cambiar: /mal <qué hice mal>"
     log = VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
     rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
     lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"  # owner's turns, folder too
                     and (not r.get("request", "").startswith("[") or r["request"].startswith("[core:"))), None)
     if not lastrow:
-        ui.warn("No hay ninguna respuesta de hoy a la que asociar el comentario.")
-        return
+        return False, "No hay ninguna respuesta de hoy a la que asociar el comentario."
     subprocess.run([sys.executable, str(TOOLS_DIR / "log_action.py"), "feedback", "--ref", lastrow["ts"],
                     "--text", text, "--sentiment", sentiment], cwd=VAULT, check=True, capture_output=True)
-    ui.ok("Anotado. Lo tendré en cuenta en el cierre de esta noche." if sentiment == "negative"
-          else "¡Gracias! Lo guardo como buen ejemplo.")
+    return True, ("Anotado. Lo tendré en cuenta en el cierre de esta noche." if sentiment == "negative"
+                  else "¡Gracias! Lo guardo como buen ejemplo.")
+
+
+def feedback(text: str, sentiment: str) -> None:
+    ok, msg = record_feedback(text, sentiment)
+    (ui.ok if ok else ui.warn)(msg)
 
 
 def offer_delegation(text: str, kind: str, session: agent.Session | None = None) -> str | None:
@@ -58,7 +62,8 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
         prev = delegate.find_previous(text)
     if prev:
         ui.info(f"Ya delegué algo parecido: «{ui.human(prev['file'])}».")
-        if ui.ask("¿Te sirve esa respuesta?  s = sí (por defecto) · n = no", "s") in ("s", "si", "sí", "y"):
+        if ui.ask("¿Te sirve esa respuesta?  s = sí (por defecto) · n = no", "s",
+                  options=[("s", "Sí"), ("n", "No")]) in ("s", "si", "sí", "y"):
             ui.answer(prev["text"], "kibo", 0.0, trace=[f"reutilizada: {prev['file']}"])
             agent.log(text, f"Reused earlier delegated answer {prev['file']}", ["semantic_search"])
             return prev["text"]
@@ -79,10 +84,12 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
     else:
         question = f"No tienes ninguna IA externa automática configurada.  {opts} · n = no"
     while True:
-        choice = ui.ask(question, "n")
+        choice = ui.ask(question, "n", options=[
+            *([("s", f"Sí, a {auto.label}")] if auto and left > 0 else []),
+            *([("m", f"{hand.label} a mano")] if hand else []), ("v", "Ver briefing"), ("n", "No")])
         if choice not in ("v", "ver"):
             break
-        ui.console.print(ui.Padding(ui.Text(brief.text, style="dim"), (1, 4)))
+        ui.say(brief.text, "dim", (1, 4))
     if choice in ("s", "si", "sí", "y") and auto and left > 0:
         return _external_answer(auto, text, brief, "delegado")
     if choice == "m" and hand:
@@ -105,7 +112,8 @@ def create_skill_flow(text: str) -> None:
         return
     ext = executors.default()
     who = ui.ask("¿Quién redacta la skill?  l = yo, en local (por defecto)"
-                 + (f" · c = {ext.label}" if ext else ""), "l")
+                 + (f" · c = {ext.label}" if ext else ""), "l",
+                 options=[("l", "Yo, en local"), *([("c", ext.label)] if ext else [])])
     drafter = skills.draft_external if who == "c" and ext and delegate.budget_left() > 0 else skills.draft_local
     draft, fb = None, ""
     for _ in range(4):
@@ -128,16 +136,15 @@ def create_skill_flow(text: str) -> None:
             agent.log(text, f"Delegated skill draft to {ext.name}", [ext.name], "ok", ext.name,
                       delegate.tokens(text) + 2000)
         errs = skills.validate(draft)
-        ui.console.print(ui.Panel(ui.Text(skills.render(draft), style="dim"),
-                                  title=f"[bold]{draft.title}[/] [dim]· se guardará como skill[/]",
-                                  subtitle=f"[dim]se activa con: {', '.join(draft.keywords)}[/]",
-                                  border_style=ui.ACCENT, padding=(1, 2)))
-        ui.console.print(f"  {draft.summary}")
+        ui.panel(skills.render(draft), f"[bold]{draft.title}[/] [dim]· se guardará como skill[/]", "dim",
+                 subtitle=f"[dim]se activa con: {', '.join(draft.keywords)}[/]")
+        ui.say(f"  {draft.summary}")
         if "web_search" in draft.tools:
             ui.info("🌐 Esta skill podrá buscar en internet (solo el tema de tu petición, nunca datos personales).")
         for e in errs:
             ui.warn(e)
-        choice = ui.ask("¿Es lo que buscas?  s = guardar · e = cambiar algo · n = descartar", "n")
+        choice = ui.ask("¿Es lo que buscas?  s = guardar · e = cambiar algo · n = descartar", "n",
+                         options=[("s", "Guardar"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in ("s", "si", "sí") and not errs:
             skills.install(draft, "sí (en el chat, tras ver la vista previa)", f"petición del owner: «{text[:120]}»")
             ui.ok(f"Skill guardada. La usaré cuando digas: {', '.join(draft.keywords)}.")
@@ -155,9 +162,8 @@ YES = ("s", "si", "sí", "y")
 
 
 def _show_plan(plan, title: str) -> None:
-    ui.console.print(ui.Panel(ui.Text(plans.summary(plan)), title=f"[bold]{title}[/]",
-                              subtitle=f"[dim]planificado por {plans.label(plan.planner)}[/]",
-                              border_style=ui.ACCENT, padding=(1, 2)))
+    ui.panel(plans.summary(plan), f"[bold]{title}[/]",
+             subtitle=f"[dim]planificado por {plans.label(plan.planner)}[/]")
 
 
 def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", context: str = ""):
@@ -174,7 +180,8 @@ def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", co
                 agent.log(goal, f"Delegated plan draft to {planner.name}", [planner.name], "ok", planner.name,
                           delegate.tokens(goal) + 2000)
         _show_plan(plan, "Plan propuesto" if not keep else f"Plan rehecho desde el paso {keep + 1}")
-        choice = ui.ask("¿Te vale?  s = sí · e = cambiar algo (añadir, quitar, reasignar) · n = descartar", "n")
+        choice = ui.ask("¿Te vale?  s = sí · e = cambiar algo (añadir, quitar, reasignar) · n = descartar", "n",
+                         options=[("s", "Sí"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in YES:
             return plan
         if choice in ("e", "editar"):
@@ -227,12 +234,14 @@ def resume_plan(session: agent.Session) -> str | None:
     rel = open_[0]
     if len(open_) > 1:
         for k, r in enumerate(open_[:9], 1):
-            ui.console.print(f"  {k}. {ui.human(r)}")
+            ui.say(f"  {k}. {ui.human(r)}")
         k = ui.ask("¿Cuál retomo?  (número, por defecto 1)", "1")
         rel = open_[int(k) - 1] if k.isdigit() and 1 <= int(k) <= len(open_[:9]) else rel
     plan = plans.load(rel)
     _show_plan(plan, "Plan pendiente")
-    choice = ui.ask("s = seguir · e = cambiar lo que falta · n = dejarlo como está · x = descartar lo que falta", "s")
+    choice = ui.ask("s = seguir · e = cambiar lo que falta · n = dejarlo como está · x = descartar lo que falta", "s",
+                     options=[("s", "Seguir"), ("e", "Cambiar lo que falta"), ("n", "Dejarlo como está"),
+                              ("x", "Descartar lo que falta")])
     if choice == "x":
         for i in plans.pending_steps(plan):
             plans.decide(plan, i, "rejected", why="descartado en la terminal")
@@ -293,7 +302,7 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
             continue
         who = plans.label(s.owner)
         ui.step(i + 1, len(plan.steps), f"{s.title} → {who}")
-        ui.console.print(f"      [dim]{s.guide}[/]")
+        ui.say(f"      [dim]{s.guide}[/]")
         if s.owner == plans.OWNER:
             ui.info("Esto te toca a ti: lo dejo apuntado en el plan.")
             plans.decide(plan, i, "owner", why="asignado al owner")
@@ -305,12 +314,12 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
         verb = "¿Lo hago?" if s.owner == plans.LOCAL else f"¿Se lo paso a {who}?"
         extra = "" if s.owner == plans.LOCAL else " · v = ver briefing"
         while True:
-            choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n")
+            choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n", options=[
+                ("s", "Sí"), ("n", "No"), *([("v", "Ver briefing")] if extra else []), ("p", "Parar aquí")])
             if choice != "v" or s.owner == plans.LOCAL:
                 break
             try:
-                ui.console.print(ui.Padding(ui.Text(plans.briefing(plan, i, *_folder_files(plans.task(s), session))
-                                                    .text, style="dim"), (1, 4)))
+                ui.say(plans.briefing(plan, i, *_folder_files(plans.task(s), session)).text, "dim", (1, 4))
             except Exception as exc:  # noqa: BLE001
                 ui.error(f"No hay briefing: {exc}")
         if choice == "p":
@@ -326,7 +335,8 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
             continue
         plans.decide(plan, i, "failed", err, why=f"falló: {err}")
         ui.error(f"El paso {i + 1} ha fallado: {err}")
-        choice = ui.ask("r = replanificar lo que queda · c = seguir con el siguiente · p = parar", "p")
+        choice = ui.ask("r = replanificar lo que queda · c = seguir con el siguiente · p = parar", "p",
+                         options=[("r", "Replanificar"), ("c", "Seguir con el siguiente"), ("p", "Parar")])
         if choice == "r":
             new = _review_plan(plan.goal, plan, planner, i,
                                f"El paso {i + 1} «{s.title}» falló ({err}). Rehaz los pasos que faltan teniéndolo en cuenta.")
@@ -345,7 +355,7 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
     return f"Plan «{plan.goal}»: {done}/{len(plan.steps)} pasos hechos ({ui.human(plan.file)})."
 
 
-def handle(text: str, session: agent.Session, forced: str | None) -> str | None:
+def handle(text: str, session: agent.Session, forced: str | None, force_skill: str | None = None) -> str | None:
     """Split into steps (deterministic), then plan and run each one with only the tools it needs."""
     lang.set_for(text)  # answer in the language the owner used (default: kibo.toml)
     asked = plans.parse(text)
@@ -372,7 +382,7 @@ def handle(text: str, session: agent.Session, forced: str | None) -> str | None:
     for i, sub in enumerate(steps, 1):
         if len(steps) > 1:
             ui.step(i, len(steps), sub)
-        out = handle_one(sub, session, forced, allow_npu=len(steps) == 1)
+        out = handle_one(sub, session, forced, allow_npu=len(steps) == 1, force_skill=force_skill)
         session.remember(sub, out)
     return out
 
@@ -400,9 +410,8 @@ def manual_prompt(ex: "executors.Executor", text: str, session: agent.Session | 
             ui.error(f"No preparo el briefing: {exc}")
             return
     path = delegate.write_manual(brief, ex.name)
-    ui.console.print(ui.Panel(ui.Text(brief.text), title=f"[bold]Prompt para {ex.label}[/]",
-                              subtitle=f"[dim]~{brief.tokens_est} tokens · nada privado[/]",
-                              border_style=ui.ACCENT, padding=(1, 2)))
+    ui.panel(brief.text, f"[bold]Prompt para {ex.label}[/]",
+             subtitle=f"[dim]~{brief.tokens_est} tokens · nada privado[/]")
     copied = _copy(brief.text)
     ui.ok((f"Copiado al portapapeles: pégalo en {ex.label}. " if copied else f"Pégalo en {ex.label}. ")
           + "Si quieres que lo guarde en tus notas, deja su respuesta en raw/inbox/ y la proceso esta noche.")
@@ -469,8 +478,8 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
 
 
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
-               local_only: bool = False) -> str | None:
-    r = route(text)
+               local_only: bool = False, force_skill: str | None = None) -> str | None:
+    r = route(text, force_skill)
     if local_only:  # Kibo's own part of a «tú primero, luego Claude» request: never offer to delegate it
         r.delegate = False
     if r.skill == "create-skill":
@@ -622,7 +631,7 @@ def voice_turn(session: agent.Session, forced: str | None, confirm=None) -> None
             ui.info("No he entendido nada. Prueba otra vez (Ctrl+R).")
             return
         if not confirm:
-            ui.console.print(f"  [dim]🎙[/] [italic]{text}[/]")
+            ui.say(f"  [dim]🎙[/] [italic]{text}[/]")
             break
         ui.info("Enter enviar · Ctrl+R seguir hablando · edita si quieres · Esc cancelar")
         try:
@@ -645,7 +654,8 @@ def voice_turn(session: agent.Session, forced: str | None, confirm=None) -> None
         ui.ok("Nota guardada. La paso a tus notas en el cierre de esta noche.")
         return
     vault.append_kibo_log(f"Petición por voz {link}: {text[:140]}")
-    out = handle(text, session, forced)
+    with server.model_lock():
+        out = handle(text, session, forced)
     if out and ui.settings["speak"]:
         voice.speak(out)
 
@@ -660,6 +670,94 @@ def mention(text: str, default: str | None) -> tuple[str | None, str]:
 def _stop_voice() -> None:
     from . import voice
     voice.stop_speaking()
+
+
+def commands_app(folder, with_skills: bool = True) -> dict[str, str]:
+    """Slash commands that make sense in the app: the terminal-only ones are out, folder ones in when there is a folder."""
+    cmds = {k: v for k, v in ui.COMMANDS.items() if k not in ("/salir", "/ayuda", "/limpiar", "/modelo")}
+    if folder:
+        from . import core
+        cmds = {**core.COMMANDS, **cmds}
+    if not with_skills:
+        return cmds
+    return {**{f"/{n}": t for n, t in skills_mod.slash_names().items() if f"/{n}" not in cmds}, **cmds}
+
+
+# import-time snapshot without a folder and without skills (no vault read at import);
+# call commands_app(folder) for the live menu, which adds the skills
+COMMANDS_APP = commands_app(None, with_skills=False)
+
+
+def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.Session:
+    """One line from the owner: a /command or a turn. Returns the session (a new one after /nuevo).
+    Shared by the terminal chat and the app; /salir, /ayuda, /limpiar and the /modelo picker stay terminal-only."""
+    cmd, _, rest = text.partition(" ")
+    if cmd == "/estado":
+        status()
+    elif cmd == "/fuentes":
+        ui.show_sources()
+    elif cmd == "/detalles":
+        ui.settings["details"] = not ui.settings["details"]
+        ui.info("Mostraré cómo decido." if ui.settings["details"] else "Detalles ocultos.")
+    elif cmd == "/hablar":
+        ui.settings["speak"] = not ui.settings["speak"]
+        if not ui.settings["speak"]:
+            _stop_voice()
+        ui.info("🔊 Leeré las respuestas en voz alta (Ctrl+T o /hablar para quitarlo, /callar corta la actual)."
+                if ui.settings["speak"] else "🔇 Dejo de leer en voz alta.")
+    elif cmd == "/modelo" and rest.strip().lower() in ui.MODELS:
+        ui.set_model(rest.strip().lower())
+    elif cmd == "/callar":
+        _stop_voice()
+    elif cmd == "/nuevo":
+        session = agent.Session(folder=folder)
+        ui.info("Conversación nueva: lo de antes ya no lo tengo en cuenta (tus notas siguen ahí).")
+    elif cmd == "/contexto" and folder:
+        ui.say(folder.overview, "dim", (1, 2))
+    elif cmd == "/deshacer" and folder:
+        from . import edits
+        done = edits.undo(folder.ws)
+        if done:
+            ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
+            agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
+        else:
+            ui.info("No hay cambios míos que deshacer en esta carpeta.")
+    elif cmd == "/arbol" and folder:
+        from . import core
+        try:
+            ui.say(folder.ws.tree(rest.strip() or ".", 3), pad=(1, 2))
+        except core.Refused as exc:
+            ui.warn(str(exc))
+    elif cmd == "/voz":
+        ui.info("Habla; se corta solo al callar. Luego podrás corregir el texto antes de enviarlo.")
+        voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
+    elif cmd == "/plan":
+        with server.model_lock():
+            out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
+        session.remember(text, out)
+    elif cmd in ("/mal", "/bien"):
+        feedback(rest, "negative" if cmd == "/mal" else "positive")
+    elif cmd == "/skills":
+        from . import skills
+        done = skills.install_checked()
+        if done:
+            ui.ok(f"Instaladas: {', '.join(ui.human(d) for d in done)}")
+        else:
+            ui.info("No hay candidatas marcadas.")
+    elif cmd.startswith("/") and cmd[1:] in (names := skills_mod.slash_names()):
+        mode = ui.MODEL_FORCE[ui.settings["model"]]
+        with server.model_lock():
+            handle(rest.strip() or names[cmd[1:]], session, mode, force_skill=cmd[1:])
+    elif cmd.startswith("/"):
+        ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
+    else:
+        mode, text = mention(text, ui.MODEL_FORCE[ui.settings["model"]])
+        with server.model_lock():
+            out = handle(text, session, mode)
+        if out and ui.settings["speak"]:
+            from . import voice
+            voice.speak(out)
+    return session
 
 
 def chat(forced: str | None, folder=None) -> int:
@@ -750,73 +848,15 @@ def chat(forced: str | None, folder=None) -> int:
         try:  # Ctrl+C cancels whatever Kibo is doing (answer, voice, reading aloud) and comes back here
             if cmd == "/ayuda":
                 ui.help_screen()
-            elif cmd == "/estado":
-                status()
-            elif cmd == "/fuentes":
-                ui.show_sources()
-            elif cmd == "/detalles":
-                ui.settings["details"] = not ui.settings["details"]
-                ui.info("Mostraré cómo decido." if ui.settings["details"] else "Detalles ocultos.")
-            elif cmd == "/hablar":
-                ui.settings["speak"] = not ui.settings["speak"]
-                if not ui.settings["speak"]:
-                    _stop_voice()
-                ui.info("🔊 Leeré las respuestas en voz alta (Ctrl+T o /hablar para quitarlo, /callar corta la actual)."
-                        if ui.settings["speak"] else "🔇 Dejo de leer en voz alta.")
-            elif cmd == "/modelo":
-                if rest.strip().lower() in ui.MODELS:
-                    ui.set_model(rest.strip().lower())
-                else:
-                    ui.pick_model()
-            elif cmd == "/callar":
-                _stop_voice()
             elif cmd == "/limpiar":
-                ui.console.clear()
-            elif cmd == "/nuevo":
-                session = agent.Session(folder=folder)
-                ui.info("Conversación nueva: lo de antes ya no lo tengo en cuenta (tus notas siguen ahí).")
-            elif cmd == "/contexto" and folder:
-                ui.console.print(ui.Padding(ui.Text(folder.overview, style="dim"), (1, 2)))
-            elif cmd == "/deshacer" and folder:
-                from . import edits
-                done = edits.undo(folder.ws)
-                if done:
-                    ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
-                    agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
-                else:
-                    ui.info("No hay cambios míos que deshacer en esta carpeta.")
-            elif cmd == "/arbol" and folder:
-                from . import core
-                try:
-                    ui.console.print(ui.Padding(ui.Text(folder.ws.tree(rest.strip() or ".", 3)), (1, 2)))
-                except core.Refused as exc:
-                    ui.warn(str(exc))
-            elif cmd == "/voz":
-                ui.info("Habla; se corta solo al callar. Luego podrás corregir el texto antes de enviarlo.")
-                voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
-            elif cmd == "/plan":
-                out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
-                session.remember(text, out)
-            elif cmd in ("/mal", "/bien"):
-                feedback(rest, "negative" if cmd == "/mal" else "positive")
-            elif cmd == "/skills":
-                from . import skills
-                done = skills.install_checked()
-                if done:
-                    ui.ok(f"Instaladas: {', '.join(ui.human(d) for d in done)}")
-                else:
-                    ui.info("No hay candidatas marcadas.")
-            elif cmd.startswith("/"):
-                ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
+                ui.clear()
+            elif cmd == "/modelo" and rest.strip().lower() not in ui.MODELS:
+                ui.pick_model()
             else:
-                mode, text = mention(text, ui.MODEL_FORCE[ui.settings["model"]])
-                out = handle(text, session, mode)
-                if out and ui.settings["speak"]:
-                    from . import voice
-                    voice.speak(out)
+                session = run_line(text, session, folder, confirm)
         except KeyboardInterrupt:
             _stop_voice()
-            ui.console.print()
+            ui.say("")
             ui.info("Cancelado. (Ctrl+C corta lo que esté haciendo; Ctrl+D o /salir para cerrar Kibo)")
     _stop_voice()
     ui.info("Hasta luego.")
@@ -859,9 +899,11 @@ def main() -> int:
         if args.dataset:
             res = {"planner": finetune.export_planner(), "diario": finetune.export()}
         elif args.entrenar:
-            res = finetune.train(force=args.forzar, iters=args.iters, target=args.entrenar)
+            with server.model_lock():
+                res = finetune.train(force=args.forzar, iters=args.iters, target=args.entrenar)
         else:
-            res = finetune.compare(args.comparar)
+            with server.model_lock():
+                res = finetune.compare(args.comparar)
         print(json.dumps(res, ensure_ascii=False, indent=1))
         return 0
     if args.mal or args.bien:
@@ -869,7 +911,8 @@ def main() -> int:
         return 0
     if args.consolidar:
         from . import consolidate
-        return consolidate.main()
+        with server.model_lock():
+            return consolidate.main()
     if args.parar:
         server.stop()
         ui.ok("Modelo descargado, memoria liberada.")
@@ -891,7 +934,8 @@ def main() -> int:
         return 0
     if args.texto:
         mode, text = mention(" ".join(args.texto), args.perfil)
-        out = handle(text, session, mode)
+        with server.model_lock():
+            out = handle(text, session, mode)
         if out and ui.settings["speak"]:
             from . import voice
             voice.speak(out)

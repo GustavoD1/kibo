@@ -30,7 +30,7 @@ def main(src: str) -> int:
     (work / "charlas" / "Presentacion_Criptografia.pptx").write_bytes(edits.pptx_bytes([{"title": "Cripto"}]))
     agent.log = lambda *a, **k: None
     sys.stdin.isatty = lambda: True
-    ui.ask = lambda q, d="": (print(f"  ? {q} → s"), "s")[1]
+    ui.ask = lambda q, d="", options=None: (print(f"  ? {q} → s"), "s")[1]
     session = agent.Session(folder=core.here())
     steps = [
         ("en saludo.py cambia el saludo para que diga Buenos días en vez de Hola",

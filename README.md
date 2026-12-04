@@ -210,6 +210,18 @@ The live tests need the models downloaded and nothing else using port 8080 (clos
 run on a made-up sample folder (`tests/sample.py`) and never write to your vault. How changes land (branches, pull
 requests, releases) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## App (in development)
+
+A desktop app with two modes, Chat and Core, is on its way. Its backend ships in this package:
+
+```bash
+kibo serve            # prints one JSON line: {"port", "token", "version", "pid"}
+```
+
+It listens only on `127.0.0.1`. Every `/api/*` route and the `/api/events` WebSocket need the token, sent as
+`Authorization: Bearer <token>` or `?t=<token>`. Chats are saved in your vault under `.kibo/chats/`. The interface
+and the native window come in later phases: see the [design](docs/superpowers/specs/2026-12-04-kibo-app-design.md).
+
 ## Platforms (roadmap)
 
 Today Kibo runs on macOS with Apple Silicon. Builds for **Windows and Linux** are planned. The platform-specific

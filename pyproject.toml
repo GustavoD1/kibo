@@ -6,6 +6,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "fastapi>=0.165",
     "fpdf2>=2.8",
     "huggingface-hub",
     "mcp>=1.0",
@@ -20,6 +21,8 @@ dependencies = [
     "python-pptx>=1.0.2",
     "rich>=15.0.0",
     "trafilatura>=2.4.0",
+    "uvicorn>=0.55",
+    "websockets>=17.4",
 ]
 
 [project.scripts]
