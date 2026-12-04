@@ -82,3 +82,12 @@ def test_one_shot_question_takes_the_lock(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["kibo", "hola", "qué", "tal"])
     assert cli.main() == 0
     assert events == ["in", "handle", "out"]
+
+
+def test_stop_mine_if_idle_while_this_process_holds_the_lock(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    calls = []
+    monkeypatch.setattr(server, "stop", lambda only_mine=False: calls.append(only_mine))
+    with server.model_lock():  # the app's own turn is still generating
+        server.stop_mine_if_idle()
+    assert calls == [True]
