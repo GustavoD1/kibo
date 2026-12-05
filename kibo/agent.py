@@ -58,6 +58,9 @@ FOLLOW_UP = re.compile(r"\b(es[eoa]s?|est[eoa]?s?|aquel(la|lo)?|lo anterior|lo d
                        r"p[aá]sa|conv[ií]erte|ord[eé]na|compl[eé]ta)(lo|la|los|las|me|melo|mela|selo))\b", re.I)
 
 
+AND_THEN = re.compile(r"\s*[¿¡]?\s*(y|and)\s", re.I)  # «¿y quién fue el máximo goleador?» after the World Cup
+
+
 def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[: n * 2 // 3] + "\n[…]\n" + text[-n // 3:]
 
@@ -98,7 +101,7 @@ class Session:
 
     def follow_up(self, text: str) -> bool:
         """Likely refers to an earlier turn ('mejora ese workflow', 'hazlo más corto')."""
-        return bool(self.turns) and (bool(FOLLOW_UP.search(text)) or len(text.split()) <= 4)
+        return bool(self.turns) and (bool(FOLLOW_UP.search(text) or AND_THEN.match(text)) or len(text.split()) <= 4)
 
 
 def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None = None) -> Agent:
