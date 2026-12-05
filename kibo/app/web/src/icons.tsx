@@ -20,6 +20,7 @@ const P: Record<string, ReactNode> = {
   folder: <path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z" />,
   undo: <path d="M9 7 4.5 11.5 9 16M5 11.5h8.5a5.5 5.5 0 0 1 0 11H11" />,
   x: <path d="M6 6l12 12M18 6 6 18" />,
+  dots: <><circle cx="6" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="18" cy="12" r="1.2" /></>,
 };
 
 export type IconName = keyof typeof P;
