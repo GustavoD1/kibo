@@ -8,20 +8,22 @@ export default function Dialog({ title, onClose, wide, children }: { title: stri
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
-    box.current!.querySelector<HTMLElement>("input, textarea, select")?.focus();
+    const b = box.current!;
+    (b.querySelector<HTMLElement>("input, textarea, select") ?? b.querySelector<HTMLElement>(FOCUSABLE) ?? b).focus();
     return () => back?.focus?.();
   }, []);
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
     if (e.key !== "Tab") return;
     const f = [...box.current!.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (!f.length) { e.preventDefault(); return; }
     const first = f[0], last = f[f.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   return (
     <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} className={`dlg${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="dlg-t" onKeyDown={keys}>
+      <div ref={box} className={`dlg${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="dlg-t" tabIndex={-1} onKeyDown={keys}>
         <h2 id="dlg-t">{title}</h2>
         {children}
       </div>

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import Md from "./Markdown";
 import { api, apiBlob, ApiError } from "./api";
 import { Icon } from "./icons";
 
@@ -71,7 +70,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   const photo = typeof m.extra === "string" && /foto/i.test(m.extra);
   return (
     <div className="msg kibo">
-      <div className="md"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={{ a: ({ node, ...p }) => <a {...p} target="_blank" rel="noreferrer" /> }}>{msg.text}</Markdown></div>
+      <div className="md"><Md text={msg.text} /></div>
       {(notes.length > 0 || links.length > 0) && (
         <div className="srcs">
           {notes.map((s) => <span key={s} className="nchip"><Icon name="note" />{base(s)}</span>)}

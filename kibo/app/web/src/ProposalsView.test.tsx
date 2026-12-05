@@ -24,3 +24,14 @@ describe("ProposalsView", () => {
     screen.getByText("No hay propuestas pendientes.");
   });
 });
+
+describe("ProposalsView body", () => {
+  it("expands the full proposal text on «Ver propuesta»", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify([{ file: "propuestas/a.md", title: "Un título muy largo sin recortar", kind: "system", created: "2026-12-01", body: "# H\n\nCuerpo **completo**" }]))));
+    render(<KiboContext.Provider value={{ state: initial, dispatch: vi.fn() }}><ProposalsView /></KiboContext.Provider>);
+    await screen.findByText("Un título muy largo sin recortar");
+    expect(screen.queryByText("completo")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ver propuesta" }));
+    expect(screen.getByText("completo").tagName).toBe("STRONG");
+  });
+});

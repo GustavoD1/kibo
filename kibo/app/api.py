@@ -72,6 +72,13 @@ class Decide(BaseModel):
     note: str = ""
 
 
+class CandidateDecide(BaseModel):
+    file: str
+    name: str
+    decision: str
+    note: str = ""
+
+
 def _editable() -> bool:
     """True when kibo is installed in editable mode: pip/uv write direct_url.json with dir_info.editable."""
     try:
@@ -304,6 +311,11 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/tools")
     def tools():
         return [{"name": n, "desc": d} for n, d in TOOL_DESC.items()]
+
+    @api.post("/skills/candidates/decide")
+    def decide_candidate(b: CandidateDecide):
+        library.decide_candidate(b.file, b.name, b.decision, b.note)
+        return {"ok": True}
 
     @api.get("/plans")
     def plans():
