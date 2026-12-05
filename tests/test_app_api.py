@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -109,7 +110,7 @@ def test_events_fanout():
     app = api.create_app(T)  # real Runner, only its emit is used
     with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}") as ws:
         app.state.emit({"type": "info", "turn": "t1"})
-        assert ws.receive_json() == {"type": "info", "turn": "t1"}
+        assert ws.receive_json() == {"type": "info", "turn": "t1", "seq": 1}
 
 
 def test_upload_too_big(client, monkeypatch):
@@ -166,3 +167,59 @@ def test_shutdown_stops_the_model_server_only_when_idle(fake, monkeypatch, tmp_p
     finally:
         held.close()
     assert calls == ([] if busy else [True])
+
+
+def _core_chat(client, root):
+    from kibo.app import chats
+    c = chats.new("core", str(root))
+    chats.save(c)
+    return c
+
+
+def test_tree_lists_core_folder(client, django):
+    c = _core_chat(client, django.folder.ws.root)
+    r = client.get(f"/api/chats/{c.id}/tree", headers=H).json()
+    assert r["root"] == str(django.folder.ws.root) and any(f.endswith(".docx") for f in r["files"])
+    assert not any(f.endswith(".env") for f in r["files"])
+
+
+def test_tree_refuses_chat_mode(client):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    assert client.get(f"/api/chats/{c['id']}/tree", headers=H).status_code == 400
+
+
+def test_feedback_uses_that_chat_message(client, monkeypatch):
+    from kibo import __main__ as main
+    from kibo.app import chats
+    from vaultlib import today_str
+    log = main.VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"ts": "T1", "kind": "action", "request": "primera pregunta"},
+            {"ts": "T2", "kind": "action", "request": "segunda pregunta"}]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    c = chats.new("chat")
+    c.messages = [{"role": "user", "text": "primera pregunta", "files": [], "meta": {}},
+                  {"role": "kibo", "text": "r1", "files": [], "meta": {}},
+                  {"role": "user", "text": "segunda pregunta", "files": [], "meta": {}},
+                  {"role": "kibo", "text": "r2", "files": [], "meta": {}}]
+    chats.save(c)
+    seen = []
+    monkeypatch.setattr(main.subprocess, "run", lambda args, **k: seen.append(args))
+    try:
+        r = client.post(f"/api/chats/{c.id}/feedback", headers=H, json={"sentiment": "mal", "text": "x", "index": 1})
+        assert r.json()["ok"] and seen[0][seen[0].index("--ref") + 1] == "T1"
+        assert client.post(f"/api/chats/{c.id}/feedback", headers=H,
+                           json={"sentiment": "mal", "text": "x", "index": 0}).status_code == 400
+        assert client.post(f"/api/chats/{c.id}/feedback", headers=H,
+                           json={"sentiment": "mal", "text": "x", "index": 9}).status_code == 400
+    finally:
+        log.unlink()
+
+
+def test_ws_replays_since():
+    app = api.create_app(T)
+    with TestClient(app) as c:
+        for n in range(3):
+            app.state.emit({"type": "info", "n": n})
+        with c.websocket_connect(f"/api/events?t={T}&since=1") as ws:
+            assert [ws.receive_json()["seq"] for _ in range(2)] == [2, 3]

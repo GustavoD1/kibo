@@ -9,6 +9,8 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -40,6 +42,7 @@ class Message(BaseModel):
 class Feedback(BaseModel):
     sentiment: str
     text: str = ""
+    index: int | None = None  # position of the Kibo message in chat.messages
 
 
 class Settings(BaseModel):
@@ -96,10 +99,18 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         finally:
             model_server.stop_mine_if_idle()  # the terminal may be using the server we started
 
+    recent: deque = deque(maxlen=500)  # replay buffer for clients that reconnect
+    seq = [0]
+    lock = threading.Lock()
+
     def emit(ev: dict) -> None:  # called from the runner's worker thread
-        if loop_box:
-            for q in list(queues):
-                loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
+        with lock:
+            seq[0] += 1
+            ev = {**ev, "seq": seq[0]}
+            recent.append(ev)
+            if loop_box:
+                for q in list(queues):
+                    loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
 
     app = FastAPI(title="Kibo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.emit = emit
@@ -199,8 +210,22 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         positive = b.sentiment in ("bien", "positive")
         if not b.text.strip():  # feedback() records nothing without text
             raise ValueError("Dime qué te ha gustado" if positive else "Dime qué cambiar")
-        ok, msg = record_feedback(b.text, "positive" if positive else "negative")
+        request = None
+        if b.index is not None:
+            msgs = chats.load(chat_id).messages
+            if not (0 < b.index < len(msgs) and msgs[b.index]["role"] == "kibo" and msgs[b.index - 1]["role"] == "user"):
+                raise ValueError("Ese mensaje no es una respuesta de Kibo")
+            request = msgs[b.index - 1]["text"]
+        ok, msg = record_feedback(b.text, "positive" if positive else "negative", request)
         return {"ok": ok, "message": msg}
+
+    @api.get("/chats/{chat_id}/tree")
+    def tree(chat_id: str):
+        c = chats.load(chat_id)
+        if c.mode != "core" or not c.folder:
+            raise ValueError("Solo los chats Core tienen carpeta")
+        ws = core.open_folder(c.folder)
+        return {"root": str(ws.root), "files": [ws.rel(p) for p in ws.walk(ws.root, 2000)]}
 
     @api.post("/stop")
     def stop():
@@ -284,7 +309,12 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
             return
         await ws.accept()
         q: asyncio.Queue = asyncio.Queue()
-        queues.add(q)
+        since = int(ws.query_params.get("since") or 0)
+        with lock:  # replay and live registration are atomic: no gap, no duplicate
+            for ev in recent:
+                if ev["seq"] > since:
+                    q.put_nowait(ev)
+            queues.add(q)
         recv = asyncio.ensure_future(ws.receive())
         get = None
         try:

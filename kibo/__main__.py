@@ -34,15 +34,20 @@ def status() -> None:
     ui.status_table(memory.available_gb(), npu.available(), server.current(), PROFILES, SAFETY_GB)
 
 
-def record_feedback(text: str, sentiment: str) -> tuple[bool, str]:
+def record_feedback(text: str, sentiment: str, request: str | None = None) -> tuple[bool, str]:
     """Attach the owner's correction or approval to Kibo's last action (learning-loop signal): (recorded, message)."""
     from vaultlib import today_str
     if not text.strip():
         return False, "Dime qué cambiar: /mal <qué hice mal>"
     log = VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
     rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
-    lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"  # owner's turns, folder too
-                    and (not r.get("request", "").startswith("[") or r["request"].startswith("[core:"))), None)
+    if request:  # feedback on a specific answer: the newest action with that request (a [core:…] tag may precede it)
+        head = request[:150]
+        lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"
+                        and re.sub(r"^\[core:[^\]]*\] ", "", r.get("request", "")).startswith(head)), None)
+    else:
+        lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"  # owner's turns, folder too
+                        and (not r.get("request", "").startswith("[") or r["request"].startswith("[core:"))), None)
     if not lastrow:
         return False, "No hay ninguna respuesta de hoy a la que asociar el comentario."
     subprocess.run([sys.executable, str(TOOLS_DIR / "log_action.py"), "feedback", "--ref", lastrow["ts"],
