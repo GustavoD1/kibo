@@ -1,0 +1,35 @@
+.coreview { flex: 1; min-height: 0; display: flex; }
+.coreview > .thread { flex: 1; min-width: 0; }
+.ftree { width: 220px; flex: none; overflow-y: auto; border-left: 1px solid var(--line); background: var(--side); padding: 10px 8px; font-size: 12.5px; color: var(--soft); }
+.ftree h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--dim); }
+.ftree ul { list-style: none; margin: 0; padding: 0; }
+.ftree li { padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftree .fdir { color: var(--dim); margin-top: 4px; }
+.ftree [data-mark="created"] { color: var(--jade); }
+.ftree [data-mark="changed"] { color: var(--txt); font-weight: 600; }
+.ftree [data-mark="deleted"] { color: var(--red-text); text-decoration: line-through; }
+.ftree .err { color: var(--red-text); margin: 4px; }
+.diff { padding: 0; }
+.diff .dl { display: block; padding: 0 6px; }
+.diff .dl.add { color: var(--jade); background: color-mix(in srgb, var(--jade) 12%, transparent); }
+.diff .dl.del { color: var(--red-text); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.dresult { margin: 8px 0 0; color: var(--soft); font-size: 12.5px; }
+.diffcard .opts { display: flex; gap: 8px; margin-top: 8px; }
+.diffcard .opts button, .dlg button { font: inherit; color: var(--txt); background: var(--surface); border: 1px solid var(--line2); border-radius: 7px; padding: 5px 12px; cursor: pointer; }
+.diffcard .opts button.on, .dlg button.go { border-color: var(--jade); }
+.dlg button.go { background: var(--jade); color: var(--on-jade); }
+.dlg button:disabled { opacity: 0.55; cursor: default; }
+.scrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); }
+.dlg { width: min(420px, 92vw); background: var(--bg); color: var(--txt); border: 1px solid var(--line2); border-radius: 12px; padding: 18px; }
+.dlg h2 { margin: 0 0 12px; font-size: 16px; }
+.dlg label { display: block; font-size: 13px; color: var(--soft); }
+.dlg input { display: block; width: 100%; margin-top: 6px; font: inherit; color: var(--txt); background: var(--surface); border: 1px solid var(--line2); border-radius: 7px; padding: 7px 9px; }
+.dlg .err { color: var(--red-text); margin: 8px 0 0; }
+.dlg .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.corebar { display: inline-flex; align-items: center; gap: 8px; }
+.corebar button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line2); background: var(--surface); color: var(--txt); border-radius: 7px; padding: 3px 9px; font: inherit; cursor: pointer; }
+.corebar button:disabled { opacity: 0.55; cursor: default; }
+.corebar .err { color: var(--red-text); }
+@container (max-width: 760px) { .ftree { display: none; } }
+.msg .after { font-size: 12.5px; color: var(--dim); margin-top: 4px; }
+.msg .after.err { color: var(--red-text); }

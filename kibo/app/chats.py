@@ -119,6 +119,15 @@ def add_file(chat_id: str, name: str, data: bytes) -> str:
     return stored
 
 
+def file_path(chat_id: str, name: str):
+    """Stored file of a chat; only a plain name inside the chat's own files folder."""
+    _check_id(chat_id)
+    p = ROOT / "files" / chat_id / name
+    if name != re.split(r"[/\\]", name)[-1] or name in ("", ".", "..") or not p.is_file():
+        raise KeyError(name)
+    return p
+
+
 def notice_due() -> bool:
     return not (ROOT / ".notice-seen").exists()
 

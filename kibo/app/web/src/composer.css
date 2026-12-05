@@ -1,0 +1,26 @@
+.dropzone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dropzone.drag .thread { outline: 2px dashed var(--jade); outline-offset: -8px; }
+.composer { position: relative; max-width: 760px; width: 100%; margin: 0 auto; padding: 8px 24px 18px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; }
+.cbar { display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--line2); border-radius: 14px; padding: 6px; }
+.cbar textarea { flex: 1; resize: none; border: 0; background: none; color: var(--txt); font: inherit; padding: 6px 4px; max-height: 160px; field-sizing: content; }
+.cbar textarea:focus-visible { outline: none; }
+.cbar:focus-within { outline: 2px solid var(--jade); outline-offset: 1px; border-color: var(--jade); }
+.cbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--soft); cursor: pointer; }
+.cbtn:hover:not(:disabled) { color: var(--txt); background: color-mix(in srgb, var(--txt) 8%, transparent); }
+.cbtn:disabled { opacity: 0.4; cursor: default; }
+.cbtn:focus-visible, .cchip button:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+.cbtn.send { background: var(--jade); color: var(--on-jade); }
+.cbtn.send:hover:not(:disabled) { background: var(--jade); color: var(--on-jade); filter: brightness(1.08); }
+.cbtn.rec { color: var(--red-text); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .cbtn.rec { animation: none; } }
+.cchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cchip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 6px 2px 9px; border-radius: 999px; border: 1px solid var(--line2); background: var(--surface); color: var(--soft); }
+.cchip.err { border-color: var(--red); }
+.cchip progress { width: 60px; height: 4px; accent-color: var(--jade); }
+.cchip button { display: inline-flex; border: 0; background: none; color: var(--dim); cursor: pointer; padding: 2px; border-radius: 50%; }
+.slash { position: absolute; left: 24px; right: 24px; bottom: 100%; max-height: 240px; overflow-y: auto; background: var(--surface); border: 1px solid var(--line2); border-radius: 10px; padding: 4px; }
+.slash-opt { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+.slash-opt[aria-selected="true"] { background: color-mix(in srgb, var(--txt) 10%, transparent); }
+.slash-name { color: var(--txt); }
+.slash-kind { margin-left: auto; font-size: 11.5px; color: var(--jade); }
