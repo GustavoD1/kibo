@@ -3,9 +3,9 @@ import { api } from "./api";
 import Dialog from "./Dialog";
 import { formatSize, loadChats, loadSettings, saveSettings, useKibo, type Settings } from "./store";
 import { getAppearance, setAppearance, type Appearance } from "./theme";
+import { inApp, installUpdate, type Version } from "./update";
 import "./settings.css";
 
-type Version = { installed: string; latest: string | null; newer: boolean; dev: boolean; error: string | null };
 type Chats = { id: string }[];
 const MODES = ["chat", "core"] as const;
 const LOOKS: [Appearance, string][] = [["auto", "Automático"], ["light", "Claro"], ["dark", "Oscuro"]];
@@ -49,8 +49,8 @@ export default function SettingsView() {
   const install = async () => {
     setConfirm(null); setBusy(true); setVerMsg("Instalando…");
     try {
-      const r = await api<{ ok: boolean; message: string }>("/api/update", { method: "POST", body: JSON.stringify({ version: ver!.latest }) });
-      setVerMsg(r.message || (r.ok ? "Instalado." : "No se pudo instalar.")); setDone(r.ok);
+      const r = await installUpdate(ver!.latest!, (f) => setVerMsg(`Descargando… ${Math.round(f * 100)} %`));
+      setVerMsg(r.message || (r.ok ? (inApp() ? "Reiniciando…" : "Instalado.") : "No se pudo instalar.")); setDone(r.ok);
     } catch (e) { setVerMsg(msg(e)); } finally { setBusy(false); }
   };
   const askWipe = async () => {
@@ -102,7 +102,7 @@ export default function SettingsView() {
             {ver?.newer && !done && <><span>Hay una versión nueva: {ver.latest}</span><button className="go" disabled={busy} onClick={() => setConfirm("install")}>Instalar</button></>}
           </div>
         )}
-        {done && <p role="status">Reinicia Kibo para usar la nueva versión.</p>}
+        {done && !inApp() && <p role="status">Reinicia Kibo para usar la nueva versión.</p>}
         {verMsg && <p role="status" className={ver?.error ? "err" : ""}>{verMsg}</p>}
       </section>
 
@@ -115,7 +115,7 @@ export default function SettingsView() {
 
       {confirm === "install" && (
         <Dialog title="Instalar actualización" onClose={() => setConfirm(null)}>
-          <p>{`Se instalará Kibo ${ver?.latest}. Al terminar, reinicia Kibo.`}</p>
+          <p>{inApp() ? `Se instalará Kibo ${ver?.latest} y la app se reiniciará.` : `Se instalará Kibo ${ver?.latest}. Al terminar, reinicia Kibo.`}</p>
           <div className="row"><button onClick={() => setConfirm(null)}>Cancelar</button><button className="go" onClick={install}>Instalar</button></div>
         </Dialog>
       )}

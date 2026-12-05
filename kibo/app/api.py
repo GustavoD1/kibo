@@ -307,7 +307,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         if _editable() or not re.fullmatch(r"\d+\.\d+\.\d+", b.version):
             raise HTTPException(400, "versión no válida o instalación de desarrollo")
         cmd = [shutil.which("uv") or "uv", "tool", "install", "--python", "3.13", "--force",
-               f"git+https://github.com/GustavoD1/kibo@v{b.version}"]
+               update.wheel(b.version)]  # the release wheel: no `git` needed (a Mac without Xcode tools has none)
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         except (OSError, subprocess.TimeoutExpired) as e:

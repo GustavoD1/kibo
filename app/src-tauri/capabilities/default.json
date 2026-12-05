@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The interface served by kibo serve on 127.0.0.1 may open the native folder picker, nothing else.",
+  "description": "The interface served by kibo serve on 127.0.0.1 may open the native folder picker and install a signed app update, nothing else.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:*"] },
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": ["core:default", "dialog:allow-open", "updater:default", "process:allow-restart"]
 }
