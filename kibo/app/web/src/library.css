@@ -39,3 +39,4 @@
 .lib .psteps li.next .pt { color: var(--txt); font-weight: 600; }
 .lib .psteps .guide { margin: 4px 0 0; font-size: 13px; }
 .lib .psteps .row { justify-content: flex-start; margin-top: 8px; }
+.card.off h3, .card.off .clamp { opacity: 0.55; }

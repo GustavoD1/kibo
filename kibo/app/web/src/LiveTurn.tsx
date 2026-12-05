@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import DiffCard from "./DiffCard";
+import Md from "./Markdown";
 import { Icon } from "./icons";
 import Message from "./Message";
 import QuestionCard from "./QuestionCard";
@@ -40,7 +41,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
             return (
               <section key={e.seq} className="panel">
                 <h4>{e.title}</h4>{e.subtitle && <p className="dim">{e.subtitle}</p>}
-                <pre>{e.body}</pre>
+                {e.kind === "md" ? <div className="md"><Md text={e.body} /></div> : <pre>{e.body}</pre>}
               </section>
             );
           case "answer": return <Message key={e.seq} chatId={chatId} index={-1} msg={{ role: "kibo", text: e.text, meta: e as any }} />;

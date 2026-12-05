@@ -15,13 +15,14 @@ from ..skills import CANDIDATE_MARK, CORE, SKILLS_DIR, parse_frontmatter, today_
 def _entry(name: str, text: str) -> dict:
     fm = parse_frontmatter(text) or {}
     m = re.search(r"^# (.+)$", text, re.M)
-    body = text[m.end():] if m else re.sub(r"\A---.*?---", "", text, flags=re.S)
-    body = re.sub(r"^#+ .*$", "", body, flags=re.M)  # headings are not summary text
-    para = next((p.strip() for p in re.split(r"\n\s*\n", body) if p.strip() and not p.strip().startswith("```")), "")
-    kws = fm.get("keywords")
+    body = text[m.end():].strip() if m else re.sub(r"\A---.*?---", "", text, flags=re.S).strip()
+    para = next((p.strip() for p in re.split(r"\n\s*\n", re.sub(r"^#+ .*$", "", body, flags=re.M))
+                 if p.strip() and not p.strip().startswith("```")), "")
+    tools = [t.strip().strip('"') for t in fm.get("tools") or []] if isinstance(fm.get("tools"), list) else []
     return {"name": name, "title": m.group(1).strip() if m else name,
-            "summary": fm.get("description") or fm.get("summary") or para,
-            "keywords": [k.strip().strip('"') for k in kws] if isinstance(kws, list) else []}
+            "summary": skills.unquote(fm.get("description") or fm.get("summary")) or para,
+            "instructions": body, "active": fm.get("status", "active") != "off",
+            "web": "web_search" in tools, "write": any(t in skills.WRITE_TOOLS for t in tools)}
 
 
 def _installed(core: bool) -> list[dict]:
@@ -53,8 +54,9 @@ def _proposed() -> list[dict]:
         done = _decided(text)
         for d in _candidates(text):
             if d.name not in done and not (SKILLS_DIR / f"{d.name}.md").exists():
-                out.append({"name": d.name, "title": d.title, "summary": d.summary, "keywords": d.keywords,
-                            "file": p.relative_to(VAULT).as_posix(), "draft": d.model_dump()})
+                out.append({"name": d.name, "title": d.title, "summary": d.description, "instructions": d.instructions,
+                            "web": d.web, "write": d.write, "file": p.relative_to(VAULT).as_posix(),
+                            "draft": d.model_dump()})
     return out
 
 
@@ -70,6 +72,14 @@ def add_skill(draft: dict) -> str:
     if errs := skills.validate(d):
         raise ValueError("; ".join(errs))
     return skills.install(d, "app: añadida a mano", "app")
+
+
+def set_active(name: str, active: bool) -> None:
+    skills.set_active(name, active)
+
+
+def delete_skill(name: str) -> None:
+    skills.delete(name)
 
 
 def list_plans() -> list[dict]:

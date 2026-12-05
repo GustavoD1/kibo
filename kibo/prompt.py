@@ -53,7 +53,7 @@ TOOL_HINTS = {"tools/new_note.py <type>": "write_wiki", "tools/new_note.py propo
 
 
 def skill_text(skill: str) -> str:
-    """Only the '## Steps' (and '## Never') sections: the rest of a skill file is for humans."""
+    """Older skills: only their '## Steps' (and '## Never'). Simple ones: their instructions."""
     if skill in INLINE_SKILLS:
         return INLINE_SKILLS[skill]
     path = VAULT / "sistema" / "skills" / f"{skill}.md"
@@ -66,6 +66,9 @@ def skill_text(skill: str) -> str:
         if m:
             parts.append(m.group(1).strip() if name == "Steps" else "Nunca: " + " ".join(
                 l.strip("- ").strip() for l in m.group(1).strip().splitlines() if l.strip()))
+    if not parts:  # a skill in the simple format (2026-12-06): its instructions are the text under the title
+        m = re.search(r"^# [^\n]*\n(.*)", text, re.S | re.M)
+        parts.append((m.group(1) if m else re.sub(r"\A---.*?---", "", text, flags=re.S)).strip())
     out = "\n".join(parts)[:STEP_CHARS]
     for cmd, tool in TOOL_HINTS.items():  # skill files talk about CLI scripts; the model has tools
         out = out.replace(cmd, tool)

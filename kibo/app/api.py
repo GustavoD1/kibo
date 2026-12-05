@@ -43,6 +43,10 @@ class ChatPatch(BaseModel):
     archived: bool | None = None
 
 
+class SkillSwitch(BaseModel):
+    active: bool
+
+
 class Message(BaseModel):
     text: str
     files: list[str] = []
@@ -377,6 +381,16 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/skills")
     def add_skill(draft: dict):
         return {"file": library.add_skill(draft)}
+
+    @api.patch("/skills/{name}")
+    def patch_skill(name: str, b: SkillSwitch):
+        library.set_active(name, b.active)
+        return {"ok": True}
+
+    @api.delete("/skills/{name}")
+    def delete_skill(name: str):
+        library.delete_skill(name)
+        return {"ok": True}
 
     @api.get("/tools")
     def tools():

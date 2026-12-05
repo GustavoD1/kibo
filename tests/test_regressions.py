@@ -255,18 +255,23 @@ def test_uncited_web_answer_still_lists_the_pages(capsys):
 # internet» returned exactly the same skill.
 def _draft(**kw):
     from kibo.skills import SkillDraft
+    return SkillDraft(name=kw.get("name", "generar-codigo-python-pro"), description="Cuando pida código Python",
+                      instructions="1. Escríbelo limpio.", web=kw.get("web", False))
+
+
+def _legacy(**kw):
     base = dict(name="generar-codigo-python-pro", title="Código Python profesional", summary="s", trigger="t",
                 keywords=["escribe código python profesional", "genera script python de calidad"],
                 tools=["semantic_search", "read_note"], weight="complex", inputs=["i"], steps=["a", "b"],
                 output="o", never=["buscar información en internet"])
     base.update(kw)
-    return SkillDraft(**base)
+    return base
 
 
-def test_skill_prompt_does_not_forbid_the_internet_by_default():
+def test_skill_prompt_does_not_add_rules_the_owner_did_not_ask_for():
     from kibo import skills
     p = skills._schema_prompt("quierp crear una skill para escribir codigo python de manera profesional")
-    assert "nada de internet" not in p and "web_search" in p
+    assert "no añadas reglas" in p and "web" in p
 
 
 def test_skill_edit_puts_the_owners_change_first():
@@ -277,17 +282,30 @@ def test_skill_edit_puts_the_owners_change_first():
 
 def test_skills_can_use_the_web():
     from kibo import planner, skills
-    assert "web_search" in skills.tool_names()
-    d = _draft(tools=["semantic_search", "web_search"], never=["inventar datos"])
-    assert not [e for e in skills.validate(d) if "herramientas" in e]
+    assert "web_search" in skills.SkillDraft(**_legacy(tools=["semantic_search", "web_search"])).tools
     assert planner.allowed("x", ["web_search"]) is not None
 
 
-def test_skill_errors_name_the_form_fields_not_the_file_sections():
+def test_a_skill_is_a_name_a_description_and_instructions():
+    """2026-12-06: «demasiados parámetros y pautas»: like a Claude skill."""
     from kibo import skills
-    errs = skills.validate(_draft(tools=[], never=[]))
-    assert "elige al menos una herramienta" in errs
-    assert any("límite" in e for e in errs) and not any("Never" in e for e in errs)
+    d = skills.SkillDraft(name="Escudo Sevilla", description="Cuando pida el escudo del Sevilla: le mando el enlace.",
+                          instructions="Responde solo con el enlace del escudo.")
+    assert not skills.validate(d) and d.name == "escudo-sevilla" and d.title == "Escudo sevilla"
+    text = skills.render(d)
+    for gone in ("trigger", "keywords", "weight", "## Steps", "## Never", "## Inputs", "executor"):
+        assert gone not in text
+    from kibo.vaulttools.lint import parse_frontmatter
+    assert skills.unquote(parse_frontmatter(text)["description"]) == d.description
+    assert d.tools == skills.READ_TOOLS
+    errs = skills.validate(skills.SkillDraft(name="", description="", instructions=""))
+    assert errs == ["ponle un nombre", "describe qué hace y cuándo usarla", "escribe qué debe hacer Kibo"]
+
+
+def test_older_skill_drafts_still_load():
+    from kibo import skills
+    d = skills.SkillDraft(**_legacy(never=["inventar datos"]))
+    assert d.description == "s t" and d.instructions.startswith("1. a\n2. b") and "Nunca: inventar datos" in d.instructions
 
 
 def test_skill_edit_that_changes_nothing_is_retried_then_reported(monkeypatch):
@@ -652,3 +670,46 @@ def test_a_document_about_kibo_does_not_search(monkeypatch):
 def test_every_document_type_reaches_the_document_flow(q, yes):
     """2026-12-05: «no solo Word: los tipos que ya hacía la terminal»."""
     assert core.wants_write(q) is yes
+
+
+def test_kibo_picks_my_skill_from_its_description_and_never_a_switched_off_one(monkeypatch):
+    from kibo import npu, prompt, skills
+    d = skills.SkillDraft(name="escudo-sevilla", description="Cuando pida el escudo del Sevilla, le mando el enlace.",
+                          instructions="Responde solo con el enlace del escudo del Sevilla.")
+    path = skills.SKILLS_DIR / "escudo-sevilla.md"
+    path.write_text(skills.render(d), encoding="utf-8")
+    try:
+        asked = []
+        monkeypatch.setattr(npu, "available", lambda: True)
+        monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: asked.append(q) or "1")
+        assert router.route("mándame el escudo del Sevilla").skill == "escudo-sevilla"
+        assert "Cuando pida el escudo" in asked[0]
+        asked.clear()
+        assert router.route("¿qué es un agujero negro?").skill == "query-vault" and not asked   # no word in common
+        assert prompt.skill_text("escudo-sevilla") == "Responde solo con el enlace del escudo del Sevilla."
+        skills.set_active("escudo-sevilla", False)
+        assert router.route("mándame el escudo del Sevilla").skill == "query-vault"
+        assert "escudo-sevilla" not in skills.slash_names()
+        skills.set_active("escudo-sevilla", True)
+        assert "escudo-sevilla" in skills.slash_names()
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_the_new_skill_preview_is_what_it_does_not_its_file(monkeypatch):
+    """2026-12-06: he did not like the preview (frontmatter, keywords, tools)."""
+    from unittest.mock import MagicMock
+
+    from kibo import __main__ as chat
+    from kibo import skills
+    panels = []
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    monkeypatch.setattr(ui, "panel", lambda body, title="", kind="", subtitle="": panels.append((body, title, kind, subtitle)))
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: "n")
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(skills, "draft_local", lambda *a: _draft())
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    chat.create_skill_flow("Crea una skill para escribir código Python")
+    body, title, kind, subtitle = panels[0]
+    assert body.strip() == "1. Escríbelo limpio." and title.endswith("/generar-codigo-python-pro")
+    assert kind == "md" and subtitle == "Cuando pida código Python" and "---" not in body

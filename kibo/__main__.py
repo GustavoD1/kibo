@@ -105,8 +105,7 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
 
 
 def _same_skill(a, b) -> bool:
-    keys = {"tools", "steps", "never", "inputs", "output", "summary", "keywords", "trigger", "title"}
-    return a.model_dump(include=keys) == b.model_dump(include=keys)
+    return a.model_dump(exclude={"name"}) == b.model_dump(exclude={"name"})
 
 
 def save_chat_flow(text: str, session: agent.Session) -> str | None:
@@ -180,18 +179,19 @@ def create_skill_flow(text: str) -> None:
             agent.log(text, f"Delegated skill draft to {ext.name}", [ext.name], "ok", ext.name,
                       delegate.tokens(text) + 2000)
         errs = skills.validate(draft)
-        ui.panel(skills.render(draft), f"[bold]{draft.title}[/] [dim]· se guardará como skill[/]", "dim",
-                 subtitle=f"[dim]se activa con: {', '.join(draft.keywords)}[/]")
-        ui.say(f"  {draft.summary}")
-        if "web_search" in draft.tools:
-            ui.info("🌐 Esta skill podrá buscar en internet (solo el tema de tu petición, nunca datos personales).")
+        # what it does and what Kibo will do, as the owner would read it: no frontmatter, no file (2026-12-06)
+        ui.panel(skills.preview(draft), f"{draft.title} · /{draft.name}", "md", subtitle=draft.description)
+        if draft.web:
+            ui.info("🌐 Podrá buscar en internet (solo el tema de tu petición, nunca datos personales).")
+        if draft.write:
+            ui.info("✎ Podrá escribir en tus notas (siempre como borrador).")
         for e in errs:
             ui.warn(e)
         choice = ui.ask("¿Es lo que buscas?  s = guardar · e = cambiar algo · n = descartar", "n",
                          options=[("s", "Guardar"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in ("s", "si", "sí") and not errs:
             skills.install(draft, "sí (en el chat, tras ver la vista previa)", f"petición del owner: «{text[:120]}»")
-            ui.ok(f"Skill guardada. La usaré cuando digas: {', '.join(draft.keywords)}.")
+            ui.ok(f"Skill guardada. La usaré cuando me lo pidas así, o con /{draft.name}. La encuentras en Skills.")
             return
         if choice in ("e", "s", "si", "sí"):
             fb = ui.ask("¿Qué cambio?") or "; ".join(errs)
