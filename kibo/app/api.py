@@ -141,6 +141,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
                 "loaded": cur, "npu": npu.available(), "dev": _editable()}
 
+    @api.get("/models")
+    def models():
+        return [{"key": k, "label": v[0]} for k, v in ui.MODELS.items()]
+
     @api.get("/commands")
     def commands(folder: int = 0):
         from ..__main__ import commands_app

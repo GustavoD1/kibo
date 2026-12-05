@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { groupChats, initial, reduce, type ChatSummary } from "./store";
+
+const NOW = new Date(2026, 11, 5, 15, 0).getTime() / 1000; // Sat 5 Dec 2026, local
+const at = (daysAgo: number) => NOW - daysAgo * 86400;
+const c = (id: string, daysAgo: number, folder: string | null = null): ChatSummary =>
+  ({ id, title: id, updated: at(daysAgo), folder });
+
+describe("groupChats", () => {
+  it("groups by Hoy, Ayer, Esta semana and Antes", () => {
+    const g = groupChats([c("a", 0), c("b", 1), c("c", 4), c("d", 20)], "chat", NOW);
+    expect(g.map((x) => [x.label, x.chats.map((k) => k.id)])).toEqual([
+      ["Hoy", ["a"]], ["Ayer", ["b"]], ["Esta semana", ["c"]], ["Antes", ["d"]],
+    ]);
+  });
+  it("groups by folder name in core", () => {
+    const g = groupChats([c("a", 0, "/x/proj"), c("b", 3, "/x/proj"), c("c", 1, "/y/otra")], "core", NOW);
+    expect(g.map((x) => [x.label, x.chats.length])).toEqual([["proj", 2], ["otra", 1]]);
+  });
+});
+
+describe("reduce", () => {
+  it("keeps a separate list per mode", () => {
+    let s = reduce(initial, { type: "chats", mode: "chat", chats: [c("a", 0)] });
+    s = reduce(s, { type: "chats", mode: "core", chats: [c("z", 0, "/p")] });
+    s = reduce(s, { type: "mode", mode: "core" });
+    expect(s.mode).toBe("core");
+    expect(s.chats.core.map((k) => k.id)).toEqual(["z"]);
+    expect(s.chats.chat.map((k) => k.id)).toEqual(["a"]);
+  });
+  it("appends turn events and done clears running", () => {
+    let s = reduce(initial, { type: "turn", id: "t1" });
+    expect(s.turn.running).toBe(true);
+    s = reduce(s, { type: "event", event: { seq: 1, turn: "t1", type: "say", text: "hi" } });
+    expect(s.turn.events).toHaveLength(1);
+    s = reduce(s, { type: "event", event: { seq: 2, turn: "t1", type: "done", stopped: false } });
+    expect(s.turn.running).toBe(false);
+    expect(s.turn.events).toHaveLength(2);
+  });
+});

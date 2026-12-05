@@ -55,6 +55,12 @@ def test_status(client):
     assert r.status_code == 200 and r.json()["version"]
 
 
+def test_models(client):
+    m = client.get("/api/models", headers=H).json()
+    assert m[0] == {"key": "auto", "label": "Auto"}
+    assert {x["key"] for x in m} == set(api.ui.MODELS)
+
+
 def test_bad_folder(client):
     r = client.post("/api/chats", headers=H, json={"mode": "core", "folder": str(Path.home())})
     assert r.status_code == 400 and "carpeta personal" in r.json()["detail"]
