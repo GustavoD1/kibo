@@ -138,6 +138,9 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/status")
     def status():
         cur = model_server.current()
+        if cur:
+            prof = next((x for x in config.PROFILES.values() if x.model == cur["model"]), None)
+            cur = {**cur, "label": (prof and prof.label) or cur["model"].split("/")[-1]}
         return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
                 "loaded": cur, "npu": npu.available(), "dev": _editable()}
 
