@@ -603,3 +603,16 @@ def test_web_marks_stay_out_of_documents(tmp_path):
     st = edits.Staging(core.Workspace(tmp_path), web=True)
     edits.create_document(st, "a.md", "El PP ganó [3]. Vox [1, 2] pacta.")
     assert next(iter(st.changes.values())).new.decode().strip() == "El PP ganó. Vox pacta."
+
+
+def test_one_common_word_with_a_file_name_is_not_enough(monkeypatch, tmp_path):
+    """live_smoke on main 2026-12-05: «una recomendación de un juego indie» sent the folder (a recommender exercise)."""
+    from kibo import npu
+    (tmp_path / "Sistema recomendacion peliculas.pdf").write_bytes(b"x")
+    ws = core.Workspace(tmp_path)
+    s = agent.Session(folder=core.Folder(ws, ""))
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(router, "wants_web", lambda t: "")
+    monkeypatch.setattr(core, "_npu_says_folder", lambda t, f: "")
+    assert not core.about_folder("Una recomendacion de un juego indie, en una linea", s)
+    assert core.about_folder("explícame la recomendacion de peliculas", s)        # two words: still the folder
