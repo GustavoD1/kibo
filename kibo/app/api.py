@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import importlib.metadata
 import json
+import re
 import secrets
+import shutil
+import subprocess
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -15,9 +18,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import core, memory, npu, skills
+from .. import config, core, memory, npu, skills, ui
 from .. import server as model_server
-from . import chats, library
+from . import chats, library, update
 from .runner import Busy, Runner
 
 WEB = Path(__file__).parent / "web"
@@ -43,6 +46,11 @@ class Settings(BaseModel):
     model: str | None = None
     speak: bool | None = None
     details: bool | None = None
+    web: bool | None = None
+
+
+class Upgrade(BaseModel):
+    version: str
 
 
 class Answer(BaseModel):
@@ -67,6 +75,10 @@ def _editable() -> bool:
         return bool(raw and json.loads(raw).get("dir_info", {}).get("editable"))
     except importlib.metadata.PackageNotFoundError:
         return False
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
 
 
 def create_app(token: str, runner: Runner | None = None) -> FastAPI:
@@ -205,7 +217,40 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/settings")
     def settings(b: Settings):
-        return runner.settings(b.model, b.speak, b.details)
+        out = runner.settings(b.model, b.speak, b.details)
+        if b.web is not None:
+            update.write_web(b.web, config.SETTINGS_FILE)
+            config.WEB_ANSWERS = b.web  # delegate.web_enabled() reads it at call time
+        return {**out, "web": config.WEB_ANSWERS}
+
+    @api.get("/settings")
+    def get_settings():
+        return {"model": ui.settings["model"], "speak": bool(ui.settings["speak"]),
+                "details": bool(ui.settings["details"]), "web": bool(config.WEB_ANSWERS)}
+
+    @api.get("/version")
+    def version():
+        installed, dev = importlib.metadata.version("kibo"), _editable()
+        out = {"installed": installed, "latest": None, "newer": False, "dev": dev, "error": None}
+        if not dev:
+            try:
+                out["latest"] = update.latest()
+                out["newer"] = _ver(out["latest"]) > _ver(installed)
+            except (RuntimeError, ValueError) as e:
+                out["error"] = str(e)
+        return out
+
+    @api.post("/update")
+    def upgrade(b: Upgrade):
+        if _editable() or not re.fullmatch(r"\d+\.\d+\.\d+", b.version):
+            raise HTTPException(400, "versión no válida o instalación de desarrollo")
+        cmd = [shutil.which("uv") or "uv", "tool", "install", "--python", "3.13", "--force",
+               f"git+https://github.com/GustavoD1/kibo@v{b.version}"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return {"ok": False, "message": str(e)}
+        return {"ok": r.returncode == 0, "message": (r.stdout + r.stderr).strip()[-500:]}
 
     @api.get("/skills")
     def get_skills():
