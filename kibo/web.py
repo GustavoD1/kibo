@@ -148,6 +148,7 @@ def fetch(url: str, chars: int = PAGE_CHARS) -> str:
         if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
             return ""
         text = trafilatura.extract(r.text, include_comments=False, include_tables=True) or ""
+        text = re.sub(r"\[(\d+|nota \d+|cita requerida|citation needed)\]", "", text)  # page footnotes ≠ our [n] citations
         return re.sub(r"\n{3,}", "\n\n", text).strip()[:chars]
     except Exception:  # noqa: BLE001
         return ""

@@ -58,3 +58,12 @@ def test_web_off_says_the_link_is_not_opened(monkeypatch, capsys):
     monkeypatch.setattr(main.delegate, "should_escalate", lambda *a: False)
     main.handle_one(f"resume {URL}", agent.Session(), None, allow_npu=False)
     assert "no abro el enlace" in capsys.readouterr().out
+
+
+def test_page_footnotes_are_dropped(monkeypatch):
+    class R:
+        status_code, headers, text = 200, {"content-type": "text/html"}, "<html></html>"
+    monkeypatch.setattr(web.httpx, "get", lambda *a, **k: R())
+    import trafilatura
+    monkeypatch.setattr(trafilatura, "extract", lambda *a, **k: "Valencia[15] y arroz[17][21] [cita requerida]")
+    assert web.fetch(URL) == "Valencia y arroz"
