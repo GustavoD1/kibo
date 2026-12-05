@@ -19,6 +19,7 @@ import json
 import random
 import subprocess
 import sys
+from pathlib import Path
 
 from . import memory, server
 from .config import TOOLS_DIR, PROFILES, PYTHON, STATE_DIR, VAULT
@@ -180,8 +181,14 @@ def train(force: bool = False, iters: int | None = None, target: str = "planner"
 
 def compare(adapter: str | None, limit: int = 20) -> dict:
     """Replay held-out examples: does the model make the same first move (tool or direct answer)?"""
+    valid = DATA_DIR / "valid.jsonl"
+    if adapter and not Path(adapter).expanduser().exists():  # before loading any model: it takes a while
+        return {"status": "adapter not found", "path": adapter}
+    if not valid.exists():
+        return {"status": "no validation data: run kibo --dataset first", "path": str(valid)}
+    adapter = adapter and str(Path(adapter).expanduser())
     from mlx_lm import generate, load
-    rows = [json.loads(l) for l in (DATA_DIR / "valid.jsonl").read_text().splitlines() if l.strip()][:limit]
+    rows = [json.loads(l) for l in valid.read_text().splitlines() if l.strip()][:limit]
     server.stop()
     results = {}
     for name, ad in (("base", None), ("adapter", adapter)):
