@@ -187,6 +187,9 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
         prompt_text += "\n\n(Responde solo con lo que sabes y razonando tú; no uses sus notas.)"
     if route.web is not None:
         prompt_text += "\n\n" + route.web.block
+        if route.skill != "query-vault":  # 2026-12-05: «Lanza una búsqueda web» → web_search called 4× → failed
+            prompt_text += ("\n\n(La búsqueda web de la skill ya está hecha: son los resultados de arriba. "
+                            "No hay ninguna herramienta para buscar en internet; no la llames.)")
     elif route.no_web:  # 2026-12-05: with the web off it gave «hoy en Madrid 7 °C» from nowhere
         prompt_text += (f"\n\n(No has podido mirar internet: {route.no_web}. Si piden datos de hoy o recientes "
                         "—tiempo, precios, resultados, noticias—, di que no puedes saberlos ahora y no inventes "

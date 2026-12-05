@@ -478,3 +478,28 @@ def test_skills_list_names_the_real_skills(capsys):
     from kibo import __main__ as chat
     out = chat.list_skills_flow()
     assert "Las de Kibo:" in out and "Daily close" in out
+
+
+def test_a_web_skill_is_told_the_search_is_already_done(monkeypatch):
+    # 2026-12-05 live_smoke: «Lanza una búsqueda web» in the owner's skill → the model called web_search (not a
+    # tool) four times and the turn failed.
+    from kibo import server, trajectory, web
+    from kibo.config import PROFILES
+    seen = []
+
+    class Fake:
+        def run_sync(self, prompt, message_history=None):
+            seen.append(prompt)
+            return type("R", (), {"output": "ok", "all_messages": lambda self: [], "new_messages": lambda self: [],
+                                  "usage": lambda self: None})()
+    monkeypatch.setattr(agent, "_agent", lambda *a, **k: Fake())
+    monkeypatch.setattr(server, "ensure", lambda p: None)
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(trajectory, "record", lambda **k: None)
+    r = router.Route(skill="buscar-actualidad-web", weight="routine", delegate=False, reasons=[], tools=[],
+                     web=web.WebContext("coches", ["https://a.com"], "[1] https://a.com\nTexto"))
+    try:
+        agent.run("¿mejores coches hoy?", r, agent.Choice(PROFILES["diario"], 8.0), agent.Session())
+    except Exception:  # noqa: BLE001  (what happens after the model call does not matter here)
+        pass
+    assert seen and "No hay ninguna herramienta para buscar" in seen[0] and "Texto" in seen[0]
