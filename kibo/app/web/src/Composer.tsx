@@ -54,6 +54,14 @@ export default function Composer({ children }: { children: ReactNode }) {
     if (ev && ev.type === "voice_text" && applied.current !== `${turn.id}:${ev.seq}`) {
       applied.current = `${turn.id}:${ev.seq}`;
       setText(ev.text); setRecording(false); box.current?.focus();
+      if (!ev.text.trim()) setError("No he entendido nada. Prueba otra vez, más cerca del micrófono.");
+      return;
+    }
+    // a recording that ends without text: its warning would vanish with the turn, so it stays here
+    const done = turn.events.find((e) => e.type === "done");
+    if (recording && done && done.type === "done" && !done.stopped && !ev) {
+      const bad = [...turn.events].reverse().find((e) => e.type === "warn" || e.type === "error");
+      setError(bad && "text" in bad ? bad.text : "No he podido grabar. Prueba otra vez.");
     }
   }, [turn.events]);
   useEffect(() => {

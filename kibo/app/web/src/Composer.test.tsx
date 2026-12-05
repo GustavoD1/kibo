@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubGlobal("XMLHttpRequest", FakeXhr);
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    const body = url.startsWith("/api/commands") ? [] : url.endsWith("/messages") ? { turn: "t9" } : {};
+    const body = url.startsWith("/api/commands") ? [] : url.endsWith("/messages") ? { turn: "t9" } : url === "/api/voice" ? { turn: "v1" } : {};
     return new Response(JSON.stringify(body), { status: 200 });
   }));
 });
@@ -88,6 +88,35 @@ describe("Composer", () => {
     show({ turn: { id: "t", chat: "c1", events: [{ seq: 1, turn: "t", type: "voice_text", text: "dictado" } as any], running: true } });
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("dictado");
     expect(calls.some((c) => c.url.endsWith("/messages"))).toBe(false);
+  });
+
+  it("a recording that hears nothing says why instead of going quiet", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
+    await screen.findByPlaceholderText("Escuchando…");
+    act(() => {
+      push({ type: "event", event: { seq: 1, turn: "v1", type: "warn", text: "No te he oído. Prueba a hablar más cerca del micrófono." } as any });
+      push({ type: "event", event: { seq: 2, turn: "v1", type: "done", stopped: false } as any });
+    });
+    expect(await screen.findByText("No te he oído. Prueba a hablar más cerca del micrófono.")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Escribe un mensaje")).toBeTruthy();
+  });
+
+  it("an empty transcription is said", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
+    await screen.findByPlaceholderText("Escuchando…");
+    act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "voice_text", text: " " } as any }));
+    expect(await screen.findByText(/No he entendido nada/)).toBeTruthy();
+  });
+
+  it("Parar while recording shows no error", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
+    await screen.findByPlaceholderText("Escuchando…");
+    act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "done", stopped: true } as any }));
+    await waitFor(() => expect(screen.getByPlaceholderText("Escribe un mensaje")).toBeTruthy());
+    expect(screen.queryByText(/No he podido grabar/)).toBeNull();
   });
 
   it("the draft goes in front of what was typed, unless it is already a plan", () => {
