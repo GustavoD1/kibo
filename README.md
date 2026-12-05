@@ -212,23 +212,36 @@ requests, releases) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## App (in development)
 
-A desktop app with two modes, Chat and Core. Its backend and its interface ship in this package; the native
-window, the Dock icon and the installer come in later phases (see the
+A desktop app with two modes, Chat and Core. Its backend and its interface ship in this package; `Kibo.app` is a
+thin native shell (Tauri, in `app/`) that starts `kibo serve`, shows it in its own window with a Dock icon, and
+stops it when you quit. The `.dmg` and its first-run installer come in the next phase (see the
 [design](docs/superpowers/specs/2026-12-04-kibo-app-design.md)).
 
-To open it today:
-
 ```bash
-kibo serve            # prints one JSON line: {"port", "token", "version", "pid"}
+kibo app              # opens Kibo.app; without it, the same interface in your browser (Ctrl+C to close)
 ```
 
-Then open `http://127.0.0.1:<port>/?t=<token>` in a browser. The token moves out of the address bar on load.
+Until the `.dmg` exists, build `Kibo.app` from a clone (needs Rust: `brew install rustup && rustup default stable`):
+
+```bash
+cd app && npm ci && npx tauri build               # → app/src-tauri/target/release/bundle/macos/Kibo.app
+cp -R src-tauri/target/release/bundle/macos/Kibo.app ~/Applications/
+```
+
+- **Option+Space** brings Kibo to the front from any app.
+- In Core, «Elegir…» opens the macOS folder picker.
+- Links in answers open in your browser.
+- Quitting the app saves the chat and frees the model the app loaded; one the terminal is using keeps running.
+- If it does not start, the reason is shown and logged in `~/Library/Logs/Kibo/serve.log`.
+
+Without the app, `kibo serve` prints one JSON line (`{"port", "token", "version", "pid"}`); open
+`http://127.0.0.1:<port>/?t=<token>` in a browser. The token moves out of the address bar on load.
 
 What the interface has:
 
 - **Chat:** answers with the model, time, sources and 👍/👎 feedback; photos and files attached with the clip or by
   dragging them in; dictation; `/` opens the command menu; Parar stops a turn.
-- **Core:** a session on a folder you type, its file tree, each proposed change as a card with Aplicar, Rechazar
+- **Core:** a session on a folder (typed, or picked with «Elegir…» in the app), its file tree, each proposed change as a card with Aplicar, Rechazar
   and Aplicar todos, «Deshacer último cambio» and Plan.
 - **Skills, Planes and Propuestas:** install or discard the skills Kibo proposes, add your own (by hand or with
   Kibo), follow your plans, and approve or reject proposals with an optional note.
