@@ -10,17 +10,15 @@ import { useKibo } from "./store";
 export default function LiveTurn({ chatId }: { chatId: string }) {
   const { state } = useKibo();
   const { events, running } = state.turn;
+  const [allFrom, setAllFrom] = useState<number | null>(null); // seq of the diff where «Aplicar todos» was chosen
+  useEffect(() => setAllFrom(null), [state.turn.id]);
   if (state.turn.chat && state.turn.chat !== chatId) return null;
-  const [all, setAll] = useState(false); // «Aplicar todos» was chosen: later diffs arrive without a question
-  useEffect(() => setAll(false), [state.turn.id]);
-  // each diff panel pairs with the question that follows it, before any other panel
+  // a diff pairs with the question that is the next substantive event; after «todos» later diffs have none
   const pairs = new Map<number, Extract<typeof events[number], { type: "question" }>>();
   events.forEach((e, i) => {
-    if (e.type !== "panel" || e.kind !== "diff") return;
-    for (const n of events.slice(i + 1)) {
-      if (n.type === "panel") break;
-      if (n.type === "question") { pairs.set(e.seq, n); break; }
-    }
+    if (e.type !== "panel" || e.kind !== "diff" || (allFrom !== null && e.seq > allFrom)) return;
+    const n = events.slice(i + 1).find((x) => x.type !== "thinking" && x.type !== "thinking_end" && x.type !== "info");
+    if (n?.type === "question") pairs.set(e.seq, n);
   });
   const paired = new Set([...pairs.values()].map((q) => q.seq));
   const last = events.filter((e) => e.type === "question").slice(-1)[0];
@@ -38,7 +36,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
           case "panel":
             if (e.kind === "diff") {
               const q = pairs.get(e.seq) ?? null;
-              return <DiffCard key={e.seq} panel={e} q={q} applied={all} onAll={() => setAll(true)} />;
+              return <DiffCard key={e.seq} panel={e} q={q} applied={allFrom !== null && e.seq > allFrom} onAll={() => setAllFrom(e.seq)} />;
             }
             return (
               <section key={e.seq} className="panel">

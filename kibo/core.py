@@ -1104,6 +1104,8 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
     from . import edits
     proposed = list(folder.staging.changes)
     written = edits.review(folder.staging)  # proposed changes: shown, written only with the owner's yes
+    if written:
+        ui.changes(written)
     if proposed:
         folder.last_written = [d[1:] for d in written]
     # Keep what was read (tool calls and results), not just the answers, so follow-ups see the same files.

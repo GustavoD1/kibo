@@ -14,6 +14,13 @@ describe("Message", () => {
     expect(screen.getByRole("link", { name: "x.org" })).toBeTruthy();
     expect(screen.getByText("Cuidado").className).toContain("err");
   });
+  it("shows the lines that came after the answer, errors in red", () => {
+    const m = { ...kibo, meta: { ...kibo.meta, after: [{ type: "ok", text: "Hecho: app.py." }, { type: "error", text: "Falló x" }] } };
+    render(<Message msg={m} chatId="c" index={1} />);
+    expect(screen.getByText("Hecho: app.py.").className).toContain("after");
+    expect(screen.getByText("Hecho: app.py.").className).not.toContain("err");
+    expect(screen.getByText("Falló x").className).toContain("err");
+  });
   it("Copiar writes the text to the clipboard", () => {
     const writeText = vi.fn();
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

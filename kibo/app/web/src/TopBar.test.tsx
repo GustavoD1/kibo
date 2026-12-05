@@ -43,3 +43,18 @@ describe("TopBar core", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "draft", text: "/plan " });
   });
 });
+
+describe("TopBar undo guard", () => {
+  const chat = { id: "c1", title: "t", updated: 1, folder: "/p/x", mode: "core", messages: [], turns: [] } as never;
+  it("posts once on a double click and is disabled while a turn runs", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => { if (u.endsWith("/messages")) n++; return new Response(u.endsWith("/messages") ? '{"turn":"t"}' : "[]"); }));
+    const state = { ...initial, mode: "core" as const, currentChat: chat };
+    const { rerender } = render(<KiboContext.Provider value={{ state, dispatch: () => {} }}><TopBar /></KiboContext.Provider>);
+    const b = screen.getByRole("button", { name: "Deshacer último cambio" });
+    fireEvent.click(b); fireEvent.click(b);
+    await waitFor(() => expect(n).toBe(1));
+    rerender(<KiboContext.Provider value={{ state: { ...state, turn: { ...state.turn, running: true } }, dispatch: () => {} }}><TopBar /></KiboContext.Provider>);
+    expect((screen.getByRole("button", { name: "Deshacer último cambio" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

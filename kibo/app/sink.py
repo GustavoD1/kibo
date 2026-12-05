@@ -97,6 +97,9 @@ class AppSink:
                    sources=sources, urls=urls, warnings=warnings, trace=trace, changes=list(changes or []),
                    extra=extra)
 
+    def changes(self, items: list[str]) -> None:
+        self._emit("changes", changes=list(items))
+
     def info(self, msg: str) -> None:
         self._emit("info", text=plain(msg))
 

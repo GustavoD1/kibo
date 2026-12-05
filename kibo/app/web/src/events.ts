@@ -17,6 +17,7 @@ export type KiboEvent = Base &
         type: "question"; id: string; text: string; default: string;
         options: { key: string; label: string }[] | null;
       }
+    | { type: "changes"; changes: string[] }
     | { type: "voice_text"; text: string }
     | { type: "done"; stopped: boolean }
   );

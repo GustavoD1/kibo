@@ -130,3 +130,21 @@ def test_cancel_then_begin_before_waiter_wakes_still_raises():
     sink.begin("t2")
     t.join(timeout=5)
     assert not t.is_alive() and res == ["ki"]
+
+
+def test_changes_event():
+    sink, events = make()
+    sink.begin("t1")
+    sink.changes(["+a.py", "~b.py"])
+    assert events == [{"type": "changes", "turn": "t1", "changes": ["+a.py", "~b.py"]}]
+
+
+def test_ui_changes_terminal_prints_nothing(capsys_console):
+    ui.set_sink(None)
+    ui.changes(["+a.py"])
+    assert capsys_console.getvalue() == ""
+
+
+def test_ui_changes_goes_to_sink(rec_sink):
+    ui.changes(["+a.py"])
+    assert ("changes", (["+a.py"],), {}) in rec_sink.calls

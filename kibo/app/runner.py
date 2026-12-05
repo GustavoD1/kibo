@@ -152,7 +152,12 @@ class Runner:
         reply = answers[-1]["text"] if answers else "\n".join(
             e["text"] if e["type"] in TEXT_EVENTS else e["body"] for e in ev if e["type"] in TEXT_EVENTS | {"panel"})
         del chat.messages[base:]
-        chat.messages.append({"role": "kibo", "text": reply, "files": [], "meta": answers[-1] if answers else {}})
+        meta = dict(answers[-1]) if answers else {}
+        if answers:  # what happened after the answer (the edits' result) must survive the reload
+            tail = ev[max(i for i, e in enumerate(ev) if e["type"] == "answer") + 1:]
+            meta["after"] = [{"type": e["type"], "text": e["text"]} for e in tail if e["type"] in ("ok", "warn", "error")]
+            meta["applied"] = [c for e in tail if e["type"] == "changes" for c in e["changes"]]
+        chat.messages.append({"role": "kibo", "text": reply, "files": [], "meta": meta})
         chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
         chats.save(chat)
 

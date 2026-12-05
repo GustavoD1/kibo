@@ -9,6 +9,7 @@ type Settings = { model: string; speak: boolean; details: boolean; web: boolean 
 export default function TopBar() {
   const { state, dispatch } = useKibo();
   const [undoErr, setUndoErr] = useState("");
+  const [undoing, setUndoing] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
   const [cfg, setCfg] = useState<Settings | null>(null);
   useEffect(() => {
@@ -22,8 +23,9 @@ export default function TopBar() {
   };
   const chat = state.mode === "core" ? state.currentChat : null;
   const undo = () => {
-    setUndoErr("");
-    postMessage(dispatch, chat!.id, "/deshacer").catch((e) => setUndoErr(e instanceof Error ? e.message : "No se pudo deshacer"));
+    if (undoing) return;
+    setUndoErr(""); setUndoing(true);
+    postMessage(dispatch, chat!.id, "/deshacer").finally(() => setUndoing(false)).catch((e) => setUndoErr(e instanceof Error ? e.message : "No se pudo deshacer"));
   };
   const { loaded, free_gb } = state.status ?? { loaded: null, free_gb: null };
   // server.json is unvalidated: the model may be missing or not a string
@@ -42,7 +44,7 @@ export default function TopBar() {
       {chat && (
         <span className="corebar">
           <span title={chat.folder ?? undefined}><Icon name="folder" size={14} /> {chat.folder?.split("/").filter(Boolean).pop() ?? "Sin carpeta"}</span>
-          <button aria-label="Deshacer último cambio" disabled={state.turn.running} onClick={undo}><Icon name="undo" size={14} /> Deshacer último cambio</button>
+          <button aria-label="Deshacer último cambio" disabled={state.turn.running || undoing} onClick={undo}><Icon name="undo" size={14} /> Deshacer último cambio</button>
           <button aria-label="Plan" onClick={() => dispatch({ type: "draft", text: "/plan " })}><Icon name="plan" size={14} /> Plan</button>
           {undoErr && <span className="err" role="alert">{undoErr}</span>}
         </span>
