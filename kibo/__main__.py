@@ -130,6 +130,24 @@ def save_chat_flow(text: str, session: agent.Session) -> str | None:
     return None
 
 
+# «¿qué skills tengo?»: the model guessed («perfil», «cola de aprendizaje»); the list is on disk, read it.
+SKILLS_Q = re.compile(r"^(?=.*\b(skills?|habilidades)\b)(?=.*\b(qu[eé]|cu[aá]les|lista\w*|dime|tengo|tienes|"
+                      r"mis|which|what|my)\b)(?!.*\b(crea|creame|créame|haz|hazme|nueva|create|make)\b)", re.I)
+
+
+def list_skills_flow() -> str:
+    from .app.library import list_skills
+    s = list_skills()
+    line = lambda e: f"- {e['title']} ({e['name']})" + (f": {e['summary']}" if e["summary"] else "")  # noqa: E731
+    out = ["Tus skills:", *map(line, s["mine"])] if s["mine"] else ["Aún no tienes skills propias."]
+    out += ["", "Las de Kibo: " + ", ".join(e["title"] for e in s["core"]) + "."]
+    if s["proposed"]:
+        out += ["", f"Kibo te propone {len(s['proposed'])}: " + ", ".join(e["title"] for e in s["proposed"]) + "."]
+    text = "\n".join(out)
+    ui.say(text, None, (1, 2))
+    return text
+
+
 def create_skill_flow(text: str) -> None:
     """Owner asked for a skill: draft → show summary + exact skill.md → save / edit / discard."""
     from . import skills
@@ -513,6 +531,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         return None
     if r.skill == "save-chat":
         return save_chat_flow(text, session)
+    if r.skill == "query-vault" and SKILLS_Q.search(text) and len(text.split()) <= 12:
+        return list_skills_flow()
     ext = executors.get(forced)
     from . import core
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder

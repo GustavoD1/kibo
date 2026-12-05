@@ -457,3 +457,24 @@ def test_chat_does_not_pick_a_model_that_is_not_downloaded(monkeypatch):
     monkeypatch.setattr(server, "downloaded", lambda m: m != "mlx-community/no-descargado")
     c = agent.choose_profile(router.Route(skill="query-vault", weight="complex", delegate=False, reasons=[]))
     assert c.profile.name == config.DEFAULT_PROFILE and "no está descargado" in c.note
+
+
+@pytest.mark.parametrize("q", ["¿Qué skills tengo?", "¿Cuáles son mis skills?", "dime mis habilidades",
+                               "lista las skills", "What skills do I have?"])
+def test_which_skills_is_answered_from_the_list(q):
+    # 2026-12-05: «¿Qué skills tengo?» got «perfil y preferencias, cola de aprendizaje» from the model.
+    from kibo import __main__ as chat
+    assert chat.SKILLS_Q.search(q)
+
+
+@pytest.mark.parametrize("q", ["créame una skill para resumir reuniones", "hazme una skill nueva",
+                               "¿qué tiempo hace?"])
+def test_other_questions_are_not_the_skills_list(q):
+    from kibo import __main__ as chat
+    assert not chat.SKILLS_Q.search(q)
+
+
+def test_skills_list_names_the_real_skills(capsys):
+    from kibo import __main__ as chat
+    out = chat.list_skills_flow()
+    assert "Las de Kibo:" in out and "Daily close" in out
