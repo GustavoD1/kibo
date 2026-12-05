@@ -92,7 +92,8 @@ def list_proposals() -> list[dict]:
             m = re.search(r"^# (.+)$", text, re.M)
             out.append({"file": p.relative_to(VAULT).as_posix(), "title": m.group(1).strip() if m else p.stem,
                         "kind": fm.get("kind", ""), "created": str(fm.get("created", "")),
-                        "body": re.sub(r"\A---.*?---\s*", "", text, count=1, flags=re.S)[:4000]})
+                        "body": re.sub(r"<!--.*?-->\n?", "", re.sub(r"\A---.*?---\s*", "", text, count=1, flags=re.S),
+                                           flags=re.S)[:4000]})  # template comments are for the editor
     return out
 
 

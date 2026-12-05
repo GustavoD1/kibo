@@ -371,9 +371,10 @@ def test_candidate_decide_errors(client, cands):
 
 def test_proposal_has_body():
     p = VAULT / "propuestas" / "zz-body.md"
-    p.write_text("---\nstatus: pending\n---\n# T\n\nTexto largo " + "x" * 5000)
+    p.write_text("---\nstatus: pending\n---\n# T\n\n<!-- research: fill Queries\nbelow -->\nTexto largo " + "x" * 5000)
     try:
         e = next(x for x in library.list_proposals() if x["file"] == "propuestas/zz-body.md")
         assert e["body"].startswith("# T") and 3900 < len(e["body"]) <= 4000
+        assert "<!--" not in e["body"] and "Queries" not in e["body"]  # the template's comments are not shown
     finally:
         p.unlink()
