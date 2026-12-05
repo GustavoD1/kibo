@@ -45,3 +45,13 @@ jobs:
       - run: npm run build
       - name: Committed build is current
         run: git diff --exit-code -- dist && test -z "$(git status --porcelain -- dist)"
+
+  shell:
+    # The Tauri shell (app/): Rust is preinstalled on GitHub's macOS runners.
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app/src-tauri
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked
