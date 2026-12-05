@@ -113,6 +113,16 @@ describe("Composer", () => {
     await waitFor(() => expect(calls.some((c) => c.url === "/api/voice/finish" && c.init?.method === "POST")).toBe(true));
   });
 
+  it("a second dictation is added after what is already in the box", async () => {
+    show();
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "primera parte " } });
+    fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
+    await screen.findByPlaceholderText("Escuchando… habla cuando quieras");
+    act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "voice_text", text: "segunda parte" } as any }));
+    await waitFor(() => expect(box.value).toBe("primera parte segunda parte"));
+  });
+
   it("an empty transcription is said", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Dictar" }));

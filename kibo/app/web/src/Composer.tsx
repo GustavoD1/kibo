@@ -56,7 +56,7 @@ export default function Composer({ children }: { children: ReactNode }) {
     const ev = turn.events.find((e) => e.type === "voice_text");
     if (ev && ev.type === "voice_text" && applied.current !== `${turn.id}:${ev.seq}`) {
       applied.current = `${turn.id}:${ev.seq}`;
-      setText(ev.text); setRecording(false); box.current?.focus();
+      setText((t) => [t.trimEnd(), ev.text.trim()].filter(Boolean).join(" ")); setRecording(false); box.current?.focus();
       if (!ev.text.trim()) setError("No he entendido nada. Prueba otra vez, más cerca del micrófono.");
       return;
     }
