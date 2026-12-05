@@ -79,6 +79,9 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
         </div>
       )}
       {(m.warnings ?? []).map((w: string) => <div key={w} className="err">{w}</div>)}
+      {(m.after ?? []).map((l: { type: string; text: string }, i: number) => (
+        <div key={i} className={`after${l.type === "ok" ? "" : " err"}`}>{l.text}</div>
+      ))}
       <div className="metaline">
         {meta && <span>{meta}</span>}
         {photo && <span className="pm"><Icon name="photo" label="Con foto" size={14} /></span>}

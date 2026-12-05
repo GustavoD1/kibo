@@ -26,10 +26,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 let dispatched: Action[] = [];
+let push: (a: Action) => void = () => {};
 function show(s: Partial<State> = {}) {
   dispatched = [];
   function Host() {
     const [state, d] = useReducer(reduce, { ...initial, currentChat: chat, ...s });
+    push = d;
     return <KiboContext.Provider value={{ state, dispatch: (a) => { dispatched.push(a); d(a); } }}><Composer><div /></Composer></KiboContext.Provider>;
   }
   return render(<Host />);
@@ -86,6 +88,16 @@ describe("Composer", () => {
     show({ turn: { id: "t", chat: "c1", events: [{ seq: 1, turn: "t", type: "voice_text", text: "dictado" } as any], running: true } });
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("dictado");
     expect(calls.some((c) => c.url.endsWith("/messages"))).toBe(false);
+  });
+
+  it("the draft goes in front of what was typed, unless it is already a plan", () => {
+    show();
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "añade tests" } });
+    act(() => push({ type: "draft", text: "/plan " }));
+    expect(box.value).toBe("/plan añade tests");
+    act(() => push({ type: "draft", text: "/plan " }));
+    expect(box.value).toBe("/plan añade tests");
   });
 
   it("core without a chat is disabled", () => {

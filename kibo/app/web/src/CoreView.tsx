@@ -12,16 +12,19 @@ export default function CoreView() {
   const [refresh, setRefresh] = useState(0);
   const seen = useRef(new Set<string>());
   useEffect(() => { setChanges([]); seen.current.clear(); }, [chat?.id]);
+  const mine = state.turn.chat === chat?.id; // events of another chat's turn must not leak into this tree
   useEffect(() => {
+    if (!mine) return;
     for (const e of state.turn.events) {
       const key = `${e.turn}:${e.seq}`;
-      if (e.type !== "answer" || seen.current.has(key)) continue;
+      if ((e.type !== "answer" && e.type !== "changes") || seen.current.has(key)) continue;
       seen.current.add(key);
-      const c = (e.changes ?? []).filter((x): x is string => typeof x === "string");
+      const c = ((e.changes ?? []) as unknown[]).filter((x): x is string => typeof x === "string");
       if (c.length) setChanges((o) => [...o, ...c]);
     }
-    if (state.turn.events.some((e) => e.type === "done")) setRefresh((n) => n + 1);
-  }, [state.turn.events]);
+  }, [state.turn.events, mine]);
+  const done = mine && state.turn.events.some((e) => e.type === "done");
+  useEffect(() => { if (done) setRefresh((n) => n + 1); }, [done, state.turn.id]);
   return (
     <div className="coreview">
       <Thread />

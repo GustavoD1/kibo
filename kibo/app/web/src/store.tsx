@@ -51,6 +51,7 @@ export function reduce(s: State, a: Action): State {
     case "turn_clear": return { ...s, pending: null, turn: { ...s.turn, events: [] } };
     case "sent": return { ...s, pending: { chat: a.chat, text: a.text, files: a.files } };
     case "event":
+      if (a.event.turn !== s.turn.id) return s; // replayed or foreign events (WebSocket since=0) are not this turn's
       return { ...s, turn: { ...s.turn, events: [...s.turn.events, a.event], running: a.event.type === "done" ? false : s.turn.running } };
     case "draft": return { ...s, draft: a.text };
     case "status": return { ...s, status: a.status };

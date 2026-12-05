@@ -56,7 +56,7 @@ export default function Composer({ children }: { children: ReactNode }) {
   }, [turn.events]);
   useEffect(() => {
     if (state.draft === null) return;
-    setText(state.draft); setMenuOff(true); box.current?.focus();
+    const d = state.draft; setText((t) => (t.startsWith(d.trim()) ? t : d + t)); setMenuOff(true); box.current?.focus();
     dispatch({ type: "draft", text: null });
   }, [state.draft]);
   useEffect(() => { if (!running) setRecording(false); }, [running]);
