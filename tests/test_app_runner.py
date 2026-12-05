@@ -485,3 +485,23 @@ def test_an_empty_message_starts_no_turn(env):
         with pytest.raises(ValueError):
             runner.submit(chat.id, text, [])
     assert chats.load(chat.id).messages == [] and events == []
+
+
+def test_a_document_made_in_the_chat_is_attached_to_the_answer(env, monkeypatch):
+    """2026-12-05: «que te salga ahí para descargártelo, como en un chat normal de Claude»."""
+    runner, events, wait = env
+    chat = chats.new("chat")
+    chats.save(chat)
+
+    def run_line(text, session, folder, confirm=None):
+        assert session.files_dir == chats.ROOT / "files" / chat.id
+        session.files_dir.mkdir(parents=True, exist_ok=True)
+        (session.files_dir / "Informe.docx").write_bytes(b"x")
+        ui.answer("Propongo crear Informe.docx", "gemma", 0.1)
+        ui.changes(["+Informe.docx", "+falta.docx"])
+        session.turns.append((text, "x"))
+        return session
+    fake(monkeypatch, run_line)
+    runner.submit(chat.id, "créame un Word", [])
+    wait()
+    assert chats.load(chat.id).messages[1]["files"] == ["Informe.docx"]

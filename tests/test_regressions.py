@@ -540,3 +540,45 @@ def test_source_checkout_reports_its_own_version():
     import kibo
     want = tomllib.loads((Path(kibo.__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
     assert kibo.version() == want
+
+
+def test_chat_creates_documents_in_its_own_files(monkeypatch, tmp_path):
+    """2026-12-05: in the app's chat «créame un Word» got «no puedo generar el archivo directamente»."""
+    from kibo import __main__ as chat
+    seen = []
+    monkeypatch.setattr(core, "answer_one", lambda text, s, forced=None: seen.append(s.folder) or "ok")
+    s = agent.Session(files_dir=tmp_path / "files")
+    out = chat.handle_one("Quiero que me crees un documento Word de una página sobre la política española actual.",
+                          s, None)
+    assert out == "ok" and seen[0].ws.root == (tmp_path / "files").resolve() and seen[0].label == "chat"
+    assert s.folder is None and s.doc_folder is seen[0]       # later questions are plain chat again
+
+
+def test_a_document_on_a_current_topic_reads_the_web_first(monkeypatch):
+    """2026-12-05: Kibo Core wrote «el Gobierno actual, liderado por el PSOE» from memory."""
+    from kibo import delegate, web
+    monkeypatch.setattr(delegate, "web_enabled", lambda: True)
+    monkeypatch.setattr(router, "wants_web", lambda t: "Apple Intelligence: necesita datos actuales")
+    monkeypatch.setattr(web, "context", lambda q, *a, **k: web.WebContext(q, ["https://x.es"], "[1] datos de hoy"))
+    block, urls = core.web_for_document("Generame un word de una pagina sobre la situacion politica en españa", None)
+    assert "datos de hoy" in block and urls == ["https://x.es"]
+    assert core.web_for_document("explícame este código", None) == ("", None)   # not a document: no search
+    from kibo import npu                                       # «writing» → LOCAL for the general check
+    monkeypatch.setattr(router, "wants_web", lambda t: "")
+    monkeypatch.setattr(npu, "doc_needs_web", lambda t: "política" in t)
+    assert core.web_for_document("Créame un Word sobre la política de hoy", None)[1] == ["https://x.es"]
+    assert core.web_for_document("Créame un Word con una receta de tortilla", None) == ("", None)
+
+
+def test_a_new_document_card_says_how_long_it_is(monkeypatch, tmp_path):
+    """2026-12-05: the card dumped the whole text; he wants a short summary and the preview on demand."""
+    from kibo import edits
+    ws = core.Workspace(tmp_path)
+    st = edits.Staging(ws)
+    edits.create_document(st, "Informe.docx", "# Título\n\nUna frase de prueba con siete palabras.")
+    panels = []
+    monkeypatch.setattr(ui, "panel", lambda body, title="", kind="", subtitle="": panels.append(subtitle))
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: "n")
+    monkeypatch.setattr(ui, "interactive", lambda: True)
+    edits.review(st)
+    assert panels and "palabras" in panels[0]
