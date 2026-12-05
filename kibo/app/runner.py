@@ -149,9 +149,10 @@ class Runner:
 
     def _save(self, chat, base: int) -> None:
         try:
-            chats.load(chat.id)
+            fresh = chats.load(chat.id)
         except KeyError:
             return  # deleted during the turn: stay deleted
+        chat.title, chat.archived = fresh.title, fresh.archived  # renamed or archived during the turn: keep it
         ev = self._events
         answers = [e for e in ev if e["type"] == "answer"]
         reply = answers[-1]["text"] if answers else "\n".join(

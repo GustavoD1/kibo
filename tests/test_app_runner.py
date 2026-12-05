@@ -186,6 +186,21 @@ def test_deleted_chat_stays_deleted(env, monkeypatch):
         chats.load(chat.id)
 
 
+def test_rename_during_turn_is_kept(env, monkeypatch):
+    runner, events, wait = env
+
+    def run_line(text, session, folder, confirm=None):
+        chats.update(chat.id, title="Nuevo nombre", archived=True)
+        ui.answer("hola", "gemma", 0.1)
+        return session
+    fake(monkeypatch, run_line)
+    chat = mkchat()
+    runner.submit(chat.id, "t", [])
+    wait()
+    got = chats.load(chat.id)
+    assert (got.title, got.archived, got.messages[-1]["text"]) == ("Nuevo nombre", True, "hola")
+
+
 def test_stop_injected_at_body_exit(env, monkeypatch):
     runner, events, wait = env
     fake(monkeypatch, lambda text, session, folder, confirm=None: session)
