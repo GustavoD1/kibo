@@ -1,3 +1,18 @@
+import Sidebar from "./Sidebar";
+import { KiboProvider } from "./store";
+import TopBar from "./TopBar";
+import "./layout.css";
+
 export default function App() {
-  return <main style={{ padding: 24, fontWeight: 650 }}>Kibo</main>;
+  return (
+    <KiboProvider>
+      <div className="app">
+        <Sidebar />
+        <div className="main">
+          <TopBar />
+          <main className="thread" />
+        </div>
+      </div>
+    </KiboProvider>
+  );
 }
