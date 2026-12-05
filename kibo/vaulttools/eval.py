@@ -69,7 +69,7 @@ def check() -> int:
         bad += [f"owner section edited: {f}" for f, h in snap["daily"].items() if heads.get(f) != h]
         results.append(("raw sources and daily notes untouched", not bad, bad))
     else:
-        results.append(("raw sources and daily notes untouched", False, ["no snapshot: run `eval.py snapshot` first"]))
+        results.append(("raw sources and daily notes untouched", False, ["no snapshot: run `kibo tool eval snapshot` first"]))
 
     # 2. Action log is valid JSONL with required keys.
     bad = []
