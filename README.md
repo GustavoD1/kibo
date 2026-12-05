@@ -210,23 +210,50 @@ The live tests need the models downloaded and nothing else using port 8080 (clos
 run on a made-up sample folder (`tests/sample.py`) and never write to your vault. How changes land (branches, pull
 requests, releases) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## App (in development)
+## App
 
 A desktop app with two modes, Chat and Core. Its backend and its interface ship in this package; `Kibo.app` is a
 thin native shell (Tauri, in `app/`) that starts `kibo serve`, shows it in its own window with a Dock icon, and
-stops it when you quit. The `.dmg` and its first-run installer come in the next phase (see the
-[design](docs/superpowers/specs/2026-12-04-kibo-app-design.md)).
+stops it when you quit. Apple Silicon only, macOS 13 or later.
+
+**Install it from the terminal** (recommended): once Kibo is installed (see [Getting started](#getting-started)),
 
 ```bash
-kibo app              # opens Kibo.app; without it, the same interface in your browser (Ctrl+C to close)
+kibo app              # opens Kibo.app; if it is missing, offers to download it into ~/Applications
 ```
 
-Until the `.dmg` exists, build `Kibo.app` from a clone (needs Rust: `brew install rustup && rustup default stable`):
+It downloads the `.dmg` of the same version as your `kibo` from its release and copies `Kibo.app` into
+`~/Applications`. Answer no, or with no release for your version, and it opens the same interface in your browser
+(Ctrl+C to close).
+
+**Or with the `.dmg`**: download `Kibo_X.Y.Z_aarch64.dmg` from the
+[latest release](https://github.com/GustavoD1/kibo/releases/latest) and drag Kibo to Applications. The app is not
+signed by Apple yet, so the first time macOS refuses to open it. Either right-click Kibo in Applications →
+**Abrir** → **Abrir**, or remove the quarantine flag once:
 
 ```bash
-cd app && npm ci && npx tauri build               # → app/src-tauri/target/release/bundle/macos/Kibo.app
+xattr -dr com.apple.quarantine /Applications/Kibo.app
+```
+
+On a Mac without Kibo, the first launch shows a welcome screen and, with a progress bar: installs `uv` (official
+installer) and Kibo Core of the app's own version, creates your vault in the folder you choose (`kibo init`),
+downloads the models for your RAM (`kibo setup --descargar`, several GB) and runs a quick check.
+
+**Updates.** On launch the app checks for a new version and offers to update itself. If your `kibo` has another
+version than the app, it offers to install Kibo Core of the app's version, so both always match. With an editable
+install (`uv tool install -e .`, for development) it never compares or offers anything. macOS asks again for the
+microphone after each update of an unsigned app.
+
+**Build it from a clone** (needs Rust: `brew install rustup && rustup default stable`):
+
+```bash
+cd app && npm ci && CI=true npx tauri build    # → src-tauri/target/release/bundle/{macos/Kibo.app,dmg/Kibo_X.Y.Z_aarch64.dmg}
 cp -R src-tauri/target/release/bundle/macos/Kibo.app ~/Applications/
 ```
+
+`CI=true` skips the step that arranges the `.dmg` window through Finder, which otherwise waits for permission to
+control Finder. To try the first launch with an unreleased Kibo Core, start the app's binary
+(`Kibo.app/Contents/MacOS/kibo-app`) with `KIBO_INSTALL_FROM` set to a wheel or a clone of this repo.
 
 - **Option+Space** brings Kibo to the front from any app.
 - In Core, «Elegir…» opens the macOS folder picker.
