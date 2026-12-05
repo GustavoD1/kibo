@@ -86,7 +86,7 @@ export default function Sidebar() {
       {edit?.kind === "rename" && (
         <Dialog title="Renombrar chat" onClose={() => setEdit(null)}>
           <form onSubmit={(e) => { e.preventDefault(); confirm(); }}>
-            <label>Título<input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label>
+            <label>Título<input value={name} maxLength={120} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setName(e.target.value)} /></label>
             <div className="row"><button type="button" onClick={() => setEdit(null)}>Cancelar</button><button className="go" disabled={!name.trim()}>Guardar</button></div>
           </form>
         </Dialog>
