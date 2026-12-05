@@ -540,6 +540,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         why_web = f"la skill {r.skill} puede buscar en internet"
     elif not ext and r.skill == "query-vault" and LINK_RE.search(text):
         ui.info("Buscar en internet está desactivado en Ajustes: no abro el enlace.")
+    elif not ext and r.skill == "query-vault" and wants_web(text):
+        ui.warn("Buscar en internet está desactivado en Ajustes: respondo con lo que sé y puede no estar al día.")
+        r.no_web = "buscar en internet está desactivado"
     session.last_web = bool(why_web)
     if why_web:
         from . import web
@@ -554,6 +557,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             ui.warn(f"No he podido buscar en internet ({web.last_error}): respondo con lo que sé y puede no "
                     "estar al día. Prueba otra vez o pídeselo a Claude.")
             r.reasons.append(f"internet falló: {web.last_error}")
+            r.no_web = f"la búsqueda falló ({web.last_error})"
     if ext:
         out = ask_external(ext, text, session)
         if out is not None:
@@ -591,7 +595,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         if follow:
             r.reasons.append("sigue la conversación")
         if (allow_npu and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
-                and not r.no_vault and not r.think and not r.web and not follow):
+                and not r.no_vault and not r.think and not r.web and not r.no_web and not follow):
             with ui.thinking("Pensando…"):
                 npu_answer, _ = npu.answer_from_vault(text)
     if npu_answer:

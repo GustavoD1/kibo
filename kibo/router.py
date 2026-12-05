@@ -192,6 +192,7 @@ class Route:
     no_vault: bool = False           # the owner asked not to use the notes
     think: bool = False              # the owner asked to think it through
     web: object = None               # web.WebContext with current pages, when the question needs them
+    no_web: str = ""                 # why it needed the web and could not have it (off in Ajustes, search failed)
 
 
 def route(request: str, force_skill: str | None = None) -> Route:

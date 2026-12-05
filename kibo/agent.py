@@ -181,6 +181,10 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
         prompt_text += "\n\n(Responde solo con lo que sabes y razonando tú; no uses sus notas.)"
     if route.web is not None:
         prompt_text += "\n\n" + route.web.block
+    elif route.no_web:  # 2026-12-05: with the web off it gave «hoy en Madrid 7 °C» from nowhere
+        prompt_text += (f"\n\n(No has podido mirar internet: {route.no_web}. Si piden datos de hoy o recientes "
+                        "—tiempo, precios, resultados, noticias—, di que no puedes saberlos ahora y no inventes "
+                        "cifras; lo que sepas de antes, dilo avisando de que puede no estar al día.)")
     if follow:  # 2026-12-04: «háblame en más detalle» got the previous answer pasted again
         prompt_text += ("\n\n(Sigue la conversación: no repitas lo que ya dijiste; ve directo a lo nuevo que pide, "
                         "con datos concretos.)")
