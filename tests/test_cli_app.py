@@ -76,3 +76,10 @@ def test_shell_version_matches_package():
     conf = json.loads((ROOT / "app/src-tauri/tauri.conf.json").read_text())["version"]
     cargo = tomllib.loads((ROOT / "app/src-tauri/Cargo.toml").read_text())["package"]["version"]
     assert conf == cargo == py
+
+
+def test_serve_stops_when_its_parent_is_gone():
+    parents = iter([4242, 4242, 1])  # the app dies and launchd adopts us
+    stopped = []
+    cli.exit_with_parent(4242, interval=0, getppid=lambda: next(parents), stop=lambda: stopped.append(True))
+    assert stopped == [True]
