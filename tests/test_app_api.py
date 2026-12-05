@@ -126,6 +126,17 @@ def test_upload_too_big(client, monkeypatch):
     assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 5).json() == {"name": "a.txt"}
 
 
+def test_get_chat_file(client):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"hola")
+    assert client.get(f"/api/chats/{c['id']}/files/a.txt", headers=H).content == b"hola"
+    assert client.get(f"/api/chats/{c['id']}/files/nada.txt", headers=H).status_code == 404
+    assert client.get(f"/api/chats/{c['id']}/files/..%2Fa.txt", headers=H).status_code == 404
+    with pytest.raises(KeyError):  # the HTTP client normalizes a bare ".." away
+        api.chats.file_path(c["id"], "..")
+    assert client.get(f"/api/chats/{c['id']}/files/a.txt").status_code == 401
+
+
 def test_core_needs_folder(client):
     r = client.post("/api/chats", headers=H, json={"mode": "core"})
     assert r.status_code == 400 and "Elige una carpeta" in r.json()["detail"]

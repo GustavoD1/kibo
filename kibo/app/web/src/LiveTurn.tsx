@@ -1,0 +1,39 @@
+import { api } from "./api";
+import { Icon } from "./icons";
+import Message from "./Message";
+import QuestionCard from "./QuestionCard";
+import { useKibo } from "./store";
+
+/** Events of the running turn, in order. Nothing is shown once the turn is done. */
+export default function LiveTurn({ chatId }: { chatId: string }) {
+  const { state } = useKibo();
+  const { events, running } = state.turn;
+  if (!running) return null;
+  const last = events.filter((e) => e.type === "question").slice(-1)[0];
+  const answered = last && events.some((e) => e.seq > last.seq && e.type !== "thinking" && e.type !== "thinking_end");
+  return (
+    <div className="live" aria-live="polite">
+      {events.map((e) => {
+        switch (e.type) {
+          case "thinking": return <div key={e.seq} className="ribbon">{e.text}</div>;
+          case "info": case "ok": case "say": return <div key={e.seq} className={`ln ${e.type}`}>{e.text}</div>;
+          case "warn": case "error": return <div key={e.seq} className="ln err">{e.text}</div>;
+          case "step": return <div key={e.seq} className="ln">{e.i}/{e.n} {e.text}</div>;
+          case "panel":
+            return (
+              <section key={e.seq} className="panel">
+                <h4>{e.title}</h4>{e.subtitle && <p className="dim">{e.subtitle}</p>}
+                <pre>{e.body}</pre>
+              </section>
+            );
+          case "answer": return <Message key={e.seq} chatId={chatId} index={-1} msg={{ role: "kibo", text: e.text, meta: e as any }} />;
+          case "question": return e === last && !answered ? <QuestionCard key={e.seq} q={e} /> : null;
+          default: return null;
+        }
+      })}
+      <button className="stopbtn" onClick={() => api("/api/stop", { method: "POST" }).catch(() => {})}>
+        <Icon name="stop" size={14} /> Parar
+      </button>
+    </div>
+  );
+}

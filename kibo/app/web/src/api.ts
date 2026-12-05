@@ -30,3 +30,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return res.json() as Promise<T>;
 }
+
+/** Authenticated binary GET (e.g. photo thumbnails): the token stays in the header, never in a URL or the DOM. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) throw new ApiError(res.status, res.statusText || `Error ${res.status}`);
+  return res.blob();
+}
