@@ -971,8 +971,14 @@ def main() -> int:
         with server.model_lock():
             return consolidate.main()
     if args.parar:
-        server.stop()
-        ui.ok("Modelo descargado, memoria liberada.")
+        if not server.current():
+            ui.info("No hay ningún modelo cargado.")
+        elif server.stop_if_free():
+            ui.ok("Modelo descargado, memoria liberada.")
+        else:  # 2026-12-05: it unloaded the model in the middle of another Kibo's answer
+            ui.warn("Otro Kibo está respondiendo con el modelo; no lo descargo para no cortarlo. "
+                    "Prueba cuando termine.")
+            return 1
         return 0
     try:  # candidates the owner ticked in Obsidian get installed on the next run
         from . import skills as _skills
