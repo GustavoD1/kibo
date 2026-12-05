@@ -19,7 +19,7 @@ from vaultlib import VAULT, fold, md_files
 
 SCOPES = {
     "wiki": ("wiki/",),
-    "raw": ("raw/inbox/", "raw/dictations/", "raw/clips/", "raw/research/"),
+    "raw": ("raw/inbox/", "raw/dictations/", "raw/clips/", "raw/research/", "raw/chats/"),
     "diario": ("diario/",),
     "propuestas": ("propuestas/",),
     "sistema": ("sistema/", "AGENTS.md"),

@@ -25,7 +25,7 @@ from vaultlib import find_secret, parse_frontmatter, slugify, today_str  # noqa:
 SKILLS_DIR = VAULT / "sistema" / "skills"
 INDEX = SKILLS_DIR / "_index.md"
 CORE = {"query-vault", "ingest-source", "daily-close", "weekly-reflect", "propose-research", "research-topic",
-        "create-skill", "onboarding", "delegate-task", "preference", "write-note"}
+        "create-skill", "onboarding", "delegate-task", "preference", "write-note", "save-chat"}
 CANDIDATE_MARK = "<!-- kibo-skill-json:"
 ARCHIVE_DAYS = 7
 

@@ -32,9 +32,9 @@ def sha(path: Path) -> str:
 
 
 def tracked_files() -> dict[str, str]:
-    """Hashes of files Kibo must never change: owner raw files and raw/research."""
+    """Hashes of files Kibo must never change: owner raw files, raw/research and raw/chats."""
     out = {}
-    for folder in (*OWNER_RAW, "raw/research"):
+    for folder in (*OWNER_RAW, "raw/research", "raw/chats"):
         for path in (VAULT / folder).rglob("*"):
             if path.is_file() and path.name != ".gitkeep":
                 out[str(path.relative_to(VAULT))] = sha(path)

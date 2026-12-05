@@ -18,6 +18,8 @@ def fold(text: str) -> str:
 
 
 SKILLS = [  # (skill file, trigger words) — first match wins
+    ("save-chat", ["guarda este chat", "guarda el chat", "guardar este chat", "guarda esta conversacion",
+                   "guarda la conversacion", "guarda en memoria este chat", "save this chat", "save the chat"]),
     ("daily-close", ["cierra el dia", "cerrar el dia", "close the day", "cierre del dia"]),
     ("weekly-reflect", ["reflexiona", "reflect", "revision semanal", "repaso semanal"]),
     ("ingest-source", ["ingiere", "ingesta", "ingest", "procesa la fuente", "procesa el archivo", "procesa raw"]),
