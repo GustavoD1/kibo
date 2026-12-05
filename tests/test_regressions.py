@@ -582,3 +582,24 @@ def test_a_new_document_card_says_how_long_it_is(monkeypatch, tmp_path):
     monkeypatch.setattr(ui, "interactive", lambda: True)
     edits.review(st)
     assert panels and "palabras" in panels[0]
+
+
+def test_where_was_it_saved_is_answered_from_what_was_written(django, monkeypatch):
+    """2026-12-05 live: «Donde se ha guardado ese word» → Gemma proposed renaming it and deleting the original."""
+    django.folder.last_written = ["Situacion_Politica_España.docx"]
+    monkeypatch.setattr(django.folder, "agent_for", lambda p: pytest.fail("asked the model"))
+    out = core.answer_one("Donde se ha guardado ese word", django, "diario")
+    assert str(django.folder.ws.root / "Situacion_Politica_España.docx") in out
+    assert not core.WHERE.search("guárdalo donde está el otro")
+
+
+def test_the_document_search_is_about_its_topic():
+    q = core.doc_topic("Quiero que me crees un documento Word de una página sobre la política española actual.")
+    assert "política española actual" in q and "word" not in q.lower() and "página" not in q
+
+
+def test_web_marks_stay_out_of_documents(tmp_path):
+    from kibo import edits
+    st = edits.Staging(core.Workspace(tmp_path), web=True)
+    edits.create_document(st, "a.md", "El PP ganó [3]. Vox [1, 2] pacta.")
+    assert next(iter(st.changes.values())).new.decode().strip() == "El PP ganó. Vox pacta."
