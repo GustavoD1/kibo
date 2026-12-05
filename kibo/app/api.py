@@ -35,6 +35,11 @@ class NewChat(BaseModel):
     folder: str | None = None
 
 
+class ChatPatch(BaseModel):
+    title: str | None = None
+    archived: bool | None = None
+
+
 class Message(BaseModel):
     text: str
     files: list[str] = []
@@ -166,8 +171,8 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
                 for n, d in commands_app(bool(folder)).items()]
 
     @api.get("/chats")
-    def list_chats(mode: str):
-        return chats.list_chats(mode)
+    def list_chats(mode: str, archived: int = 0):
+        return chats.list_chats(mode, bool(archived))
 
     @api.post("/chats")
     def new_chat(b: NewChat):
@@ -195,6 +200,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/chats/{chat_id}")
     def get_chat(chat_id: str):
         return asdict(chats.load(chat_id))
+
+    @api.patch("/chats/{chat_id}")
+    def patch_chat(chat_id: str, b: ChatPatch):
+        return asdict(chats.update(chat_id, b.title, b.archived))
 
     @api.delete("/chats/{chat_id}", status_code=204)
     def delete_chat(chat_id: str):

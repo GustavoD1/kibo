@@ -12,7 +12,7 @@ from pathlib import Path
 from vaultlib import VAULT, find_secret, parse_frontmatter
 
 # Readable by the agent (AGENTS.md section 6, level A). privado/ is never listed.
-READ_ROOTS = ("wiki", "raw/inbox", "raw/dictations", "raw/clips", "raw/research",
+READ_ROOTS = ("wiki", "raw/inbox", "raw/dictations", "raw/clips", "raw/research", "raw/chats",
               "diario", "propuestas", "sistema", "AGENTS.md")
 # Writable by the agent with write_wiki / write_proposal.
 WIKI_ROOT = "wiki"

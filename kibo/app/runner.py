@@ -149,9 +149,10 @@ class Runner:
 
     def _save(self, chat, base: int) -> None:
         try:
-            chats.load(chat.id)
+            fresh = chats.load(chat.id)
         except KeyError:
             return  # deleted during the turn: stay deleted
+        chat.title, chat.archived = fresh.title, fresh.archived  # renamed or archived during the turn: keep it
         ev = self._events
         answers = [e for e in ev if e["type"] == "answer"]
         reply = answers[-1]["text"] if answers else "\n".join(
@@ -208,7 +209,9 @@ class Runner:
         if chat.mode == "core" and chat.folder:
             ws = core.open_folder(chat.folder)
             folder = core.Folder(ws, ws.overview())
-        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder), folder)
+        m = chat.messages
+        log = [(a["text"], b["text"]) for a, b in zip(m, m[1:]) if a.get("role") == "user" and b.get("role") == "kibo"]
+        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log), folder)
         return self._sessions[chat.id]
 
     def _turn(self, tid: str, chat, text: str, files: list[str]) -> None:

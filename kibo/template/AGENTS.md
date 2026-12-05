@@ -22,6 +22,7 @@ Read this file first, every session. It is the operating manual for the local ag
 | `raw/dictations/` | owner / voice tool | Transcripts from dictation. Immutable. |
 | `raw/clips/` | owner | Web clips, articles, PDFs as text, saved by the owner. Immutable. |
 | `raw/research/` | you | Web material **you** fetched during an approved research task. Write once, then immutable. |
+| `raw/chats/` | you | Copies of app chats the owner asked to save (`save-chat.md`). Write once, then immutable. |
 | `raw/assets/` | owner | Images and attachments. Immutable. |
 | `raw/actions/` | you | Append-only action log (`YYYY-MM-DD.jsonl`). Write only through `kibo tool log_action`. |
 | `wiki/` | you | Knowledge you create and maintain: `people/`, `projects/`, `concepts/`, `syntheses/`, plus `_index.md`, `profile.md`, `preferences.md`, `learning-queue.md`. |
@@ -70,7 +71,7 @@ Each operation has a skill in `sistema/skills/` (index: `sistema/skills/_index.m
 
 | Operation | Trigger | Skill |
 |---|---|---|
-| Ingest | new file in `raw/inbox`, `raw/dictations`, `raw/clips`, `raw/research`, or "ingest" | `ingest-source.md` |
+| Ingest | new file in `raw/inbox`, `raw/dictations`, `raw/clips`, `raw/research`, `raw/chats`, or "ingest" | `ingest-source.md` |
 | Query | the owner asks a question | `query-vault.md` |
 | Propose research | you find a knowledge gap worth filling from the web | `propose-research.md` |
 | Research | a research proposal has `status: approved` | `research-topic.md` |
@@ -79,6 +80,7 @@ Each operation has a skill in `sistema/skills/` (index: `sistema/skills/_index.m
 | Create skill | the same kind of task appears 3+ times in the action log | `create-skill.md` |
 | Onboarding | `wiki/profile.md` has gaps, or "conóceme" | `onboarding.md` |
 | Delegate | task fails the local gate | `delegate-task.md` |
+| Save chat | «Guardar en memoria» or "guarda este chat" | `save-chat.md` |
 
 ### Log every non-trivial action
 Use the tool, never hand-write the log:

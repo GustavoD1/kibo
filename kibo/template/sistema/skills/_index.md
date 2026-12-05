@@ -15,6 +15,7 @@ A **skill** is a short, reusable procedure written as a note. The owner decides 
 | Create skill | a task repeats 3+ times | local | `create-skill.md` |
 | Onboarding | profile/preferences gaps or "conóceme" | local | `onboarding.md` |
 | Delegate task | task fails the local gate | external | `delegate-task.md` |
+| Save chat | «Guardar en memoria» or "guarda este chat" | local | `save-chat.md` |
 
 ## How to add a skill
 

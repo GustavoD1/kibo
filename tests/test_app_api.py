@@ -86,6 +86,18 @@ def test_busy_and_delete(client, fake):
     assert client.get(f"/api/chats/{c['id']}", headers=H).status_code == 404
 
 
+def test_rename_and_archive(client):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    r = client.patch(f"/api/chats/{c['id']}", headers=H, json={"title": "Piso"})
+    assert r.status_code == 200 and r.json()["title"] == "Piso"
+    assert client.patch(f"/api/chats/{c['id']}", headers=H, json={"archived": True}).json()["archived"] is True
+    assert c["id"] not in [x["id"] for x in client.get("/api/chats?mode=chat", headers=H).json()]
+    assert c["id"] in [x["id"] for x in client.get("/api/chats?mode=chat&archived=1", headers=H).json()]
+    assert client.patch(f"/api/chats/{c['id']}", headers=H, json={"title": " "}).status_code == 400
+    assert client.patch("/api/chats/000000000000", headers=H, json={"title": "x"}).status_code == 404
+    assert client.patch(f"/api/chats/{c['id']}", json={"title": "x"}).status_code == 401
+
+
 def test_decide_outside(client):
     r = client.post("/api/proposals/decide", headers=H, json={"file": "../AGENTS.md", "decision": "approve"})
     assert r.status_code == 400

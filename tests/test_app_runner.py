@@ -186,6 +186,21 @@ def test_deleted_chat_stays_deleted(env, monkeypatch):
         chats.load(chat.id)
 
 
+def test_rename_during_turn_is_kept(env, monkeypatch):
+    runner, events, wait = env
+
+    def run_line(text, session, folder, confirm=None):
+        chats.update(chat.id, title="Nuevo nombre", archived=True)
+        ui.answer("hola", "gemma", 0.1)
+        return session
+    fake(monkeypatch, run_line)
+    chat = mkchat()
+    runner.submit(chat.id, "t", [])
+    wait()
+    got = chats.load(chat.id)
+    assert (got.title, got.archived, got.messages[-1]["text"]) == ("Nuevo nombre", True, "hola")
+
+
 def test_stop_injected_at_body_exit(env, monkeypatch):
     runner, events, wait = env
     fake(monkeypatch, lambda text, session, folder, confirm=None: session)
@@ -421,3 +436,20 @@ def test_running_reports_turn_and_chat(env, monkeypatch):
     go.set()
     wait()
     assert runner.running() is None
+
+
+def test_reopened_chat_has_the_whole_conversation_for_save_chat(env, monkeypatch):
+    runner, events, wait = env
+    seen = []
+
+    def run_line(text, session, folder, confirm=None):
+        seen.append(list(session.log))
+        return session
+    fake(monkeypatch, run_line)
+    chat = mkchat()
+    chat.messages = [{"role": "user", "text": "a", "files": [], "meta": {}},
+                     {"role": "kibo", "text": "A" * 9000, "files": [], "meta": {}}]
+    chats.save(chat)
+    runner.submit(chat.id, "guarda este chat", [])
+    wait()
+    assert seen == [[("a", "A" * 9000)]]
