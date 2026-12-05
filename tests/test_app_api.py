@@ -101,7 +101,8 @@ def test_add_skill(client):
         r = client.post("/api/skills", headers=H, json=d)
         assert r.status_code == 200, r.text
         assert path.exists()
-        assert any(s["name"] == "preparar-examen" for s in client.get("/api/skills", headers=H).json()["mine"])
+        assert any(s["name"] == "preparar-examen" and s["summary"] == "Prepara un examen."
+                   for s in client.get("/api/skills", headers=H).json()["mine"])
         assert client.post("/api/skills", headers=H, json=d).status_code == 400
     finally:
         path.unlink(missing_ok=True)
@@ -287,5 +288,69 @@ def test_proposed_skill_carries_file_and_draft():
     try:
         e = next(x for x in library.list_skills()["proposed"] if x["name"] == "zz-candidata")
         assert e["file"] == "propuestas/zz-test-skills-candidatas.md" and e["draft"]["steps"] == ["a", "b"]
+    finally:
+        p.unlink()
+
+
+def _cand(name, kws):
+    return {"name": name, "title": name.title(), "summary": "x", "trigger": "t", "keywords": kws, "tools": ["search"],
+            "weight": "routine", "inputs": [], "steps": ["a", "b"], "output": "o", "never": ["n"]}
+
+
+@pytest.fixture
+def cands():
+    p = VAULT / "propuestas" / "zz-c-skills-candidatas.md"
+    a, b = _cand("zz-uno", ["preparar examen", "estudiar para"]), _cand("zz-dos", ["organizar viaje", "planear vacaciones"])
+    p.write_text("---\ntype: proposal\nstatus: pending\napproved:\n---\n# C\n" + "".join(
+        f"\n## {i}. x\n<!-- kibo-skill-json:{json.dumps(d)} -->\n" for i, d in enumerate([a, b], 1)))
+    yield p
+    for f in [p, VAULT / "sistema" / "skills" / "zz-uno.md", VAULT / "sistema" / "skills" / "zz-dos.md"]:
+        f.unlink(missing_ok=True)
+
+
+def _decide(client, name, decision, file="propuestas/zz-c-skills-candidatas.md"):
+    return client.post("/api/skills/candidates/decide", headers=H, json={"file": file, "name": name, "decision": decision})
+
+
+def _names(client):
+    return [s["name"] for s in client.get("/api/skills", headers=H).json()["proposed"]]
+
+
+def test_discard_one_candidate_keeps_sibling_and_file_pending(client, cands):
+    assert _decide(client, "zz-uno", "discard").status_code == 200
+    assert _names(client) == ["zz-dos"]
+    text = cands.read_text()
+    assert "status: pending" in text and "- zz-uno: descartada (" in text and "## Decision" in text
+
+
+def test_installing_last_candidate_applies_file(client, cands):
+    _decide(client, "zz-uno", "discard")
+    assert _decide(client, "zz-dos", "install").status_code == 200
+    text = cands.read_text()
+    assert "status: applied" in text and "approved: 20" in text and "- zz-dos: instalada (" in text
+    assert (VAULT / "sistema" / "skills" / "zz-dos.md").exists()
+
+
+def test_discarding_all_rejects_file(client, cands):
+    _decide(client, "zz-uno", "discard")
+    _decide(client, "zz-dos", "discard")
+    assert "status: rejected" in cands.read_text()
+
+
+def test_candidate_decide_errors(client, cands):
+    assert _decide(client, "nope", "discard").status_code == 400
+    assert _decide(client, "zz-uno", "maybe").status_code == 400
+    assert _decide(client, "zz-uno", "discard", "propuestas/../kibo.toml").status_code == 400
+    assert _decide(client, "zz-uno", "discard", "../kibo.toml").status_code == 400
+    _decide(client, "zz-uno", "discard")
+    assert _decide(client, "zz-uno", "discard").status_code == 400
+
+
+def test_proposal_has_body():
+    p = VAULT / "propuestas" / "zz-body.md"
+    p.write_text("---\nstatus: pending\n---\n# T\n\nTexto largo " + "x" * 5000)
+    try:
+        e = next(x for x in library.list_proposals() if x["file"] == "propuestas/zz-body.md")
+        assert e["body"].startswith("# T") and 3900 < len(e["body"]) <= 4000
     finally:
         p.unlink()
