@@ -223,3 +223,20 @@ def test_ws_replays_since():
             app.state.emit({"type": "info", "n": n})
         with c.websocket_connect(f"/api/events?t={T}&since=1") as ws:
             assert [ws.receive_json()["seq"] for _ in range(2)] == [2, 3]
+
+
+def test_tree_of_removed_folder_is_400(client, tmp_path):
+    import shutil
+    root = tmp_path / "gone"
+    root.mkdir()
+    c = _core_chat(client, root)
+    shutil.rmtree(root)
+    assert client.get(f"/api/chats/{c.id}/tree", headers=H).status_code == 400
+    assert client.get("/api/status", headers=H).status_code == 200
+
+
+def test_ws_bad_since_still_live():
+    app = api.create_app(T)
+    with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}&since=abc") as ws:
+        app.state.emit({"type": "info"})
+        assert ws.receive_json()["seq"] == 1
