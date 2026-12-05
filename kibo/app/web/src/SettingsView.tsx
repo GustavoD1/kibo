@@ -56,7 +56,7 @@ export default function SettingsView() {
   const askWipe = async () => {
     setWipeMsg("");
     try {
-      const lists = await Promise.all(MODES.map((m) => api<Chats>(`/api/chats?mode=${m}`)));
+      const lists = await Promise.all(MODES.flatMap((m) => [0, 1].map((a) => api<Chats>(`/api/chats?mode=${m}&archived=${a}`))));
       const all = lists.flat();
       if (!all.length) return setWipeMsg("No hay chats que borrar.");
       setToDelete(all); setConfirm("wipe");

@@ -34,7 +34,7 @@ def test_list_sorted_filtered_and_corrupt(root, caplog, monkeypatch):
     (root / "chat" / "badbadbadbad.json").write_text("{nope")
     out = chats.list_chats("chat")
     assert [x["id"] for x in out] == [b.id, a.id]
-    assert set(out[0]) == {"id", "title", "updated", "folder"}
+    assert set(out[0]) == {"id", "title", "updated", "folder", "archived"}
     assert [x["id"] for x in chats.list_chats("core")] == [k.id]
     assert "badbadbadbad" in caplog.text
     with pytest.raises(ValueError):
@@ -86,3 +86,34 @@ def test_load_corrupt_or_odd_json_is_keyerror(root):
     for i in ("aaaaaaaaaaaa", "bbbbbbbbbbbb"):
         with pytest.raises(KeyError):
             chats.load(i)
+
+
+def test_rename_and_archive_keep_the_date(root, monkeypatch):
+    ticks = iter(range(1000, 2000))
+    monkeypatch.setattr(chats, "time", SimpleNamespace(time=lambda: next(ticks)))
+    a, b = chats.new("chat"), chats.new("chat")
+    for c in (a, b):
+        chats.save(c)
+    before = chats.load(a.id).updated
+    chats.update(a.id, title="  Contrato   del piso ")
+    assert chats.load(a.id).title == "Contrato del piso" and chats.load(a.id).updated == before
+    chats.update(a.id, archived=True)
+    assert [x["id"] for x in chats.list_chats("chat")] == [b.id]
+    assert [(x["id"], x["archived"]) for x in chats.list_chats("chat", archived=True)] == [(a.id, True)]
+    chats.update(a.id, archived=False)
+    assert {x["id"] for x in chats.list_chats("chat")} == {a.id, b.id}
+    for bad in ("", "   ", "x" * 121):
+        with pytest.raises(ValueError):
+            chats.update(a.id, title=bad)
+    with pytest.raises(KeyError):
+        chats.update("000000000000", title="x")
+
+
+def test_old_json_without_archived_loads(root):
+    c = chats.new("chat")
+    chats.save(c)
+    p = root / "chat" / f"{c.id}.json"
+    d = json.loads(p.read_text())
+    del d["archived"]
+    p.write_text(json.dumps(d))
+    assert chats.load(c.id).archived is False and chats.list_chats("chat")[0]["id"] == c.id

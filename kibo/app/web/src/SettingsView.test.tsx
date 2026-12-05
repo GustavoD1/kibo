@@ -15,6 +15,8 @@ function Harness({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reduce, initial);
   return <KiboContext.Provider value={{ state, dispatch }}>{children}</KiboContext.Provider>;
 }
+const archivedChats: Record<string, { id: string }[]> = { chat: [{ id: "d" }], core: [] };
+const list = (u: string) => { const q = new URL(u, "http://x").searchParams; return (q.get("archived") === "1" ? archivedChats : chats)[q.get("mode")!]; };
 function setup(extra?: React.ReactNode) {
   const f = vi.fn(async (u: string, init?: RequestInit) => {
     if (u === "/api/settings") return new Response(JSON.stringify(cfg));
@@ -23,7 +25,7 @@ function setup(extra?: React.ReactNode) {
     if (u === "/api/version") return new Response(JSON.stringify(version));
     if (u === "/api/update") return new Response('{"ok":true,"message":"Listo"}');
     if (u === "/api/chats-usage") return new Response(JSON.stringify({ bytes: 2_500_000, notice_due: false }));
-    if (u.startsWith("/api/chats?mode=")) return new Response(JSON.stringify(chats[u.split("=")[1]]));
+    if (u.startsWith("/api/chats?mode=")) return new Response(JSON.stringify(list(u)));
     if (init?.method === "DELETE") return fail.some((id) => u.endsWith(id)) ? new Response('{"detail":"no"}', { status: 500 }) : new Response(null, { status: 204 });
     return new Response("{}");
   });
@@ -69,7 +71,7 @@ describe("SettingsView", () => {
     expect(formatSize(3_200_000)).toBe("3,2 MB");
   });
   it("uses the singular for one chat", async () => {
-    chats = { chat: [{ id: "a" }], core: [] };
+    chats = { chat: [], core: [] }; // the one chat is archived: Borrar todos counts it too
     setup();
     fireEvent.click(await screen.findByRole("button", { name: "Borrar todos" }));
     expect(await screen.findByText("Se borrará tu chat. No se puede deshacer.")).toBeTruthy();
@@ -81,7 +83,7 @@ describe("SettingsView", () => {
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
       if (u === "/api/status") return new Response(JSON.stringify({ version: "0.2.0", dev: false, free_gb: 1, npu: false, loaded: null }));
       if (u === "/api/chats-usage") return new Response('{"bytes":1,"notice_due":false}');
-      if (u.startsWith("/api/chats?mode=")) return new Response(JSON.stringify(chats[u.split("=")[1]]));
+      if (u.startsWith("/api/chats?mode=")) return new Response(JSON.stringify(list(u)));
       if (init?.method === "DELETE") return u.endsWith("/b") ? new Response('{"detail":"no"}', { status: 500 }) : new Response(null, { status: 204 });
       if (u === "/api/settings") return new Response(JSON.stringify(cfg));
       return new Response("[]");
@@ -132,10 +134,10 @@ describe("SettingsView", () => {
   it("Borrar todos confirms, deletes both modes and refreshes", async () => {
     const f = setup();
     fireEvent.click(await screen.findByRole("button", { name: "Borrar todos" }));
-    await screen.findByText("Se borrarán tus 3 chats. No se puede deshacer.");
+    await screen.findByText("Se borrarán tus 4 chats. No se puede deshacer.");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancelar" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Borrar todos" }).pop()!);
-    await waitFor(() => expect(f.mock.calls.filter((c) => c[1]?.method === "DELETE").map((c) => c[0]).sort()).toEqual(["/api/chats/a", "/api/chats/b", "/api/chats/c"]));
+    await waitFor(() => expect(f.mock.calls.filter((c) => c[1]?.method === "DELETE").map((c) => c[0]).sort()).toEqual(["/api/chats/a", "/api/chats/b", "/api/chats/c", "/api/chats/d"]));
     await waitFor(() => expect(f.mock.calls.filter((c) => c[0] === "/api/chats-usage").length).toBeGreaterThan(1));
     expect(f.mock.calls.filter((c) => String(c[0]).startsWith("/api/chats?mode=")).length).toBeGreaterThanOrEqual(4);
   });
