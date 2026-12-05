@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import { useKibo } from "./store";
+import { postMessage, useKibo } from "./store";
 
 type Model = { key: string; label: string };
 type Settings = { model: string; speak: boolean; details: boolean; web: boolean };
 
 export default function TopBar() {
-  const { state } = useKibo();
+  const { state, dispatch } = useKibo();
+  const [undoErr, setUndoErr] = useState("");
   const [models, setModels] = useState<Model[]>([]);
   const [cfg, setCfg] = useState<Settings | null>(null);
   useEffect(() => {
@@ -18,6 +19,11 @@ export default function TopBar() {
     if (!cfg) return;
     setCfg({ ...cfg, ...patch });
     api("/api/settings", { method: "POST", body: JSON.stringify(patch) }).catch(() => setCfg(cfg));
+  };
+  const chat = state.mode === "core" ? state.currentChat : null;
+  const undo = () => {
+    setUndoErr("");
+    postMessage(dispatch, chat!.id, "/deshacer").catch((e) => setUndoErr(e instanceof Error ? e.message : "No se pudo deshacer"));
   };
   const { loaded, free_gb } = state.status ?? { loaded: null, free_gb: null };
   // server.json is unvalidated: the model may be missing or not a string
@@ -33,6 +39,14 @@ export default function TopBar() {
       </label>
       {name && <span className="chip j" title={`${name} cargado`}>● {name}<span className="loaded-w"> cargado</span></span>}
       {free_gb !== null && <span>{free_gb.toFixed(1).replace(".", ",")} GB libres</span>}
+      {chat && (
+        <span className="corebar">
+          <span title={chat.folder ?? undefined}><Icon name="folder" size={14} /> {chat.folder?.split("/").filter(Boolean).pop() ?? "Sin carpeta"}</span>
+          <button aria-label="Deshacer último cambio" disabled={state.turn.running} onClick={undo}><Icon name="undo" size={14} /> Deshacer último cambio</button>
+          <button aria-label="Plan" onClick={() => dispatch({ type: "draft", text: "/plan " })}><Icon name="plan" size={14} /> Plan</button>
+          {undoErr && <span className="err" role="alert">{undoErr}</span>}
+        </span>
+      )}
       <div className="sp">
         <button className="speak" aria-label="Leer en voz alta" aria-pressed={cfg?.speak ?? false} onClick={() => save({ speak: !cfg?.speak })}>
           <Icon name="sound" /><span className="speak-t">Leer en voz alta</span>

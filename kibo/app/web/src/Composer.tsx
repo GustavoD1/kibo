@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type R
 import { api, ApiError, getToken } from "./api";
 import { Icon } from "./icons";
 import SlashMenu, { SLASH_MENU_ID } from "./SlashMenu";
-import { loadChats, useKibo, type Chat } from "./store";
+import { loadChats, postMessage, useKibo, type Chat } from "./store";
 import "./composer.css";
 
 type Chip = { id: number; name: string; status: "up" | "ok" | "err"; pct: number; stored?: string; error?: string };
@@ -54,6 +54,11 @@ export default function Composer({ children }: { children: ReactNode }) {
       setText(ev.text); setRecording(false); box.current?.focus();
     }
   }, [turn.events]);
+  useEffect(() => {
+    if (state.draft === null) return;
+    setText(state.draft); setMenuOff(true); box.current?.focus();
+    dispatch({ type: "draft", text: null });
+  }, [state.draft]);
   useEffect(() => { if (!running) setRecording(false); }, [running]);
 
   async function ensureChat(): Promise<string> {
@@ -90,9 +95,7 @@ export default function Composer({ children }: { children: ReactNode }) {
     try {
       const id = await ensureChat();
       const names = ready.map((c) => c.stored!);
-      const r = await api<{ turn: string }>(`/api/chats/${id}/messages`, { method: "POST", body: JSON.stringify({ text: body, files: names }) });
-      dispatch({ type: "sent", chat: id, text: body, files: names });
-      dispatch({ type: "turn", id: r.turn, chat: id });
+      await postMessage(dispatch, id, body, names);
       const gone = new Set(ready.map((c) => c.id));
       setText(""); setChips((cs) => cs.filter((c) => !gone.has(c.id)));
     } catch (e) { setError(msg(e)); } finally { busy.current = false; }

@@ -20,6 +20,7 @@ export type State = {
   pendingProposals: number;
   usageBytes: number;
   pending: { chat: string; text: string; files: string[] } | null;
+  draft: string | null; // text the composer should pick up (Plan button)
 };
 export type Action =
   | { type: "mode"; mode: Mode }
@@ -32,11 +33,12 @@ export type Action =
   | { type: "status"; status: Status }
   | { type: "proposals"; count: number }
   | { type: "usage"; bytes: number }
+  | { type: "draft"; text: string | null }
   | { type: "sent"; chat: string; text: string; files: string[] };
 
 export const initial: State = {
   mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat",
-  turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0, pending: null,
+  turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0, pending: null, draft: null,
 };
 
 export function reduce(s: State, a: Action): State {
@@ -50,6 +52,7 @@ export function reduce(s: State, a: Action): State {
     case "sent": return { ...s, pending: { chat: a.chat, text: a.text, files: a.files } };
     case "event":
       return { ...s, turn: { ...s.turn, events: [...s.turn.events, a.event], running: a.event.type === "done" ? false : s.turn.running } };
+    case "draft": return { ...s, draft: a.text };
     case "status": return { ...s, status: a.status };
     case "proposals": return { ...s, pendingProposals: a.count };
     case "usage": return { ...s, usageBytes: a.bytes };
@@ -76,6 +79,13 @@ export const useKibo = () => useContext(KiboContext);
 
 export async function loadChats(dispatch: Dispatch<Action>, mode: Mode) {
   dispatch({ type: "chats", mode, chats: await api<ChatSummary[]>(`/api/chats?mode=${mode}`) });
+}
+
+/** Posts a message to a chat and starts tracking its turn (shared by the composer and the undo button). */
+export async function postMessage(dispatch: Dispatch<Action>, chat: string, text: string, files: string[] = []) {
+  const r = await api<{ turn: string }>(`/api/chats/${chat}/messages`, { method: "POST", body: JSON.stringify({ text, files }) });
+  dispatch({ type: "sent", chat, text, files });
+  dispatch({ type: "turn", id: r.turn, chat });
 }
 
 export function KiboProvider({ children }: { children: ReactNode }) {

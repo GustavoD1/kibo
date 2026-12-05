@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { api } from "./api";
+import FolderDialog from "./FolderDialog";
 import { Icon, type IconName } from "./icons";
 import { groupChats, loadChats, useKibo, type Chat, type Mode, type View } from "./store";
 
@@ -22,19 +24,17 @@ const NAV: [View, string, IconName][] = [["skills", "Skills", "skill"], ["plans"
 export default function Sidebar() {
   const { state, dispatch } = useKibo();
   const { mode } = state;
+  const [ask, setAsk] = useState(false);
   const open = (id: string) => api<Chat>(`/api/chats/${id}`).then((chat) => dispatch({ type: "chat", chat })).catch(() => {});
-  const create = async () => {
+  const create = () => {
     if (mode === "chat") return dispatch({ type: "chat", chat: null });
-    const folder = window.prompt("Ruta de la carpeta");
-    if (!folder) return;
-    try {
-      const chat = await api<Chat>("/api/chats", { method: "POST", body: JSON.stringify({ mode, folder }) });
-      dispatch({ type: "chat", chat });
-      loadChats(dispatch, mode).catch(() => {});
-    } catch (e) { window.alert((e as Error).message); }
+    setAsk(true);
   };
   return (
     <nav className="side" aria-label="Barra lateral">
+      {ask && <FolderDialog onClose={() => setAsk(false)} onCreated={(chat) => {
+        setAsk(false); dispatch({ type: "chat", chat }); loadChats(dispatch, mode).catch(() => {});
+      }} />}
       <div className="brand"><Logo />Kibo</div>
       <div className="seg" role="group" aria-label="Modo">
         {(["chat", "core"] as Mode[]).map((m) => (
