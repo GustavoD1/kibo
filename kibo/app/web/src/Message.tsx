@@ -26,6 +26,21 @@ function Attachment({ chatId, name }: { chatId: string; name: string }) {
   return <span className="fchip"><Icon name={photo ? "photo" : "note"} />{name}</span>;
 }
 
+/** A document Kibo made in this chat: «Descargar» copies it to Downloads and shows it in Finder. */
+function Made({ chatId, name }: { chatId: string; name: string }) {
+  const [msg, setMsg] = useState("");
+  const get = () => api(`/api/chats/${chatId}/files/${encodeURIComponent(name)}/download`, { method: "POST" })
+    .then(() => setMsg("Guardado en Descargas"))
+    .catch((e) => setMsg(e instanceof ApiError ? e.detail : "No se pudo descargar"));
+  return (
+    <span className="fchip made">
+      <Icon name="note" />{name}
+      <button onClick={get}>Descargar</button>
+      {msg && <span className="dim" role="status">{msg}</span>}
+    </span>
+  );
+}
+
 function Feedback({ chatId, index, sentiment, onDone }: { chatId: string; index: number; sentiment: "bien" | "mal"; onDone: () => void }) {
   const [text, setText] = useState("");
   const [res, setRes] = useState<{ ok: boolean; message: string }>();
@@ -78,6 +93,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
         </div>
       )}
       {(m.warnings ?? []).map((w: string) => <div key={w} className="err">{w}</div>)}
+      {!!msg.files?.length && <div className="files">{msg.files.map((f) => <Made key={f} chatId={chatId} name={f} />)}</div>}
       {(m.after ?? []).map((l: { type: string; text: string }, i: number) => (
         <div key={i} className={`after${l.type === "ok" ? "" : " err"}`}>{l.text}</div>
       ))}

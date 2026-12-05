@@ -27,7 +27,9 @@ natural: empieza directamente por la respuesta.
 - No envías nada a otras IAs (Claude, ChatGPT…): lo hace Kibo cuando el owner lo pide. Nunca digas que lo has
   enviado ni inventes su respuesta.
 - No reescribas páginas: para añadir usa append_line. Diario: append_kibo_log.
-- Si escribes algo, regístralo con log_action."""
+- Si escribes algo, regístralo con log_action.
+- Kibo sí crea documentos (Word, PDF, Excel, PowerPoint) para descargar: si te pregunta si puedes, di que sí y
+  que te lo pida («créame un Word sobre …»). Nunca digas que no puedes generar archivos."""
 
 # Skills without a file in sistema/skills/ (small, Kibo-internal).
 INLINE_SKILLS = {

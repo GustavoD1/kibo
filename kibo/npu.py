@@ -73,6 +73,32 @@ def needs_web(question: str) -> bool:
     return "WEB" in out and "LOCAL" not in out
 
 
+DOC_WEB_INSTRUCTIONS = """Someone asks for a document (Word, PDF, Excel, slides). Decide whether writing it well needs \
+up-to-date facts from the internet. Answer WEB when its topic depends on the present or recent changes: current \
+politics or government, who holds a job now, news, recent events, the current state of a country, market, company, \
+technology or sport, current prices, rates or laws, the latest products or versions. Answer LOCAL when it does not: \
+blank documents, templates, letters, CVs, recipes, timeless explanations, history, science, how-to, exercises, the \
+user's own notes, folder or projects.
+Examples:
+Créame un Word sobre la situación económica de Argentina -> WEB
+Hazme un PDF con la receta de la paella -> LOCAL
+Write a report on the latest AI models -> WEB
+Créame un Word en blanco -> LOCAL
+Reply with one word: WEB or LOCAL."""
+
+
+def doc_needs_web(request: str) -> bool:
+    """needs_web() reads «créame un Word sobre la política española» as writing → LOCAL (2026-12-05). This asks about
+    the document's topic instead: 24/24 on a Spanish/English set. False without the Apple model."""
+    if not available():
+        return False
+    try:
+        out = ask(f"{request.strip()[:600]} ->", DOC_WEB_INSTRUCTIONS, timeout=10).upper()
+    except Exception:  # noqa: BLE001
+        return False
+    return "WEB" in out and "LOCAL" not in out
+
+
 def search_query(question: str, previous: str, answer: str = "") -> str | None:
     """A follow-up as a standalone web query: «¿y el del Madrid?» after «¿Quién es el entrenador del Barça?» →
     «entrenador del Madrid». The previous answer is given too: «esta vulnerabilidad» may name something only the

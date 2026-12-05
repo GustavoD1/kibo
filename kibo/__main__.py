@@ -535,6 +535,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         return list_skills_flow()
     ext = executors.get(forced)
     from . import core
+    if (r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
+            and core.wants_write(text, session.doc_folder)):  # «créame un Word» in the app's chat (2026-12-05)
+        return core.document_in_chat(text, session, forced)
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
         if ui.settings["details"]:
             ui.info(f"📁 Miro la carpeta: {session.folder.last_reason}")
@@ -766,17 +769,18 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
     elif cmd == "/callar":
         _stop_voice()
     elif cmd == "/nuevo":
-        session = agent.Session(folder=folder)
+        session = agent.Session(folder=folder, files_dir=session.files_dir)
         ui.info("Conversación nueva: lo de antes ya no lo tengo en cuenta (tus notas siguen ahí).")
     elif cmd == "/contexto" and folder:
         ui.say(folder.overview, "dim", (1, 2))
-    elif cmd == "/deshacer" and folder:
+    elif cmd == "/deshacer" and (folder or session.doc_folder):
         from . import edits
-        done = edits.undo(folder.ws)
+        where = folder or session.doc_folder  # in the app's chat: the documents Kibo made there
+        done = edits.undo(where.ws)
         if done:
             ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
             ui.changes(["=" + d[1:] for d in done])  # "=": back as it was, the app's file tree drops its mark
-            agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
+            agent.log("/deshacer", f"Undid file changes in {where.ws.root.name}: {', '.join(done)}", ["undo"])
         else:
             ui.info("No hay cambios míos que deshacer en esta carpeta.")
     elif cmd == "/arbol" and folder:

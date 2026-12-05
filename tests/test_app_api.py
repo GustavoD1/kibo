@@ -378,3 +378,14 @@ def test_proposal_has_body():
         assert "<!--" not in e["body"] and "Queries" not in e["body"]  # the template's comments are not shown
     finally:
         p.unlink()
+
+
+def test_download_copies_to_downloads_without_overwriting(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "DOWNLOADS", tmp_path)
+    monkeypatch.setattr(api.subprocess, "run", lambda *a, **k: None)
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    client.put(f"/api/chats/{c['id']}/files/Informe.docx", headers=H, content=b"doc")
+    a = client.post(f"/api/chats/{c['id']}/files/Informe.docx/download", headers=H).json()["path"]
+    b = client.post(f"/api/chats/{c['id']}/files/Informe.docx/download", headers=H).json()["path"]
+    assert Path(a).name == "Informe.docx" and Path(b).name == "Informe (1).docx" and Path(b).read_bytes() == b"doc"
+    assert client.post(f"/api/chats/{c['id']}/files/nada.docx/download", headers=H).status_code == 404

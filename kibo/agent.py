@@ -77,6 +77,8 @@ class Session:
     last_web: bool = False            # the last answer used the internet: a short follow-up searches again
     images: list = field(default_factory=list)  # paths of the last image turn: follow-ups see them again
     log: list = field(default_factory=list)     # every turn, unclipped: what «guarda este chat» copies
+    files_dir: object = None          # the app chat's files folder: documents Kibo creates in a chat go there
+    doc_folder: object = None         # core.Folder over files_dir, kept so «bórralo» / «cámbialo» reach it
 
     def remember(self, question: str, answer: str | None) -> None:
         if answer:

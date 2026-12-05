@@ -625,6 +625,14 @@ def _text_lines(rel: str, data: bytes | None) -> list[str]:
     return data.decode("utf-8", errors="replace").splitlines()
 
 
+def summary(ch: Change) -> str:
+    """One line for a new document's card; its text stays behind «Ver vista previa» (owner, 2026-12-05)."""
+    if not ch.created or ch.deleted or Path(ch.rel).suffix.lower() not in DOC_TYPES:
+        return ""
+    words = sum(len(ln.split()) for ln in _text_lines(ch.rel, ch.new))
+    return f"Documento nuevo · {words} palabras" if words else "Documento nuevo, en blanco"
+
+
 def preview(ch: Change) -> str:
     if ch.deleted:  # name and size only: the owner knows the file by its name (2026-12-04)
         what = (f"{ch.folder} archivo{'s' if ch.folder != 1 else ''}" if ch.folder is not None
@@ -747,7 +755,7 @@ def review(st: Staging) -> list[str]:
         return []
     yes, all_yes = [], False
     for ch in changes:
-        ui.panel(preview(ch), title(st.ws, ch), "diff")
+        ui.panel(preview(ch), title(st.ws, ch), "diff", summary(ch))
         if all_yes:
             yes.append(ch)
             continue
