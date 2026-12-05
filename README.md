@@ -212,17 +212,42 @@ requests, releases) is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## App (in development)
 
-A desktop app with two modes, Chat and Core, is on its way. Its backend ships in this package:
+A desktop app with two modes, Chat and Core. Its backend and its interface ship in this package; the native
+window, the Dock icon and the installer come in later phases (see the
+[design](docs/superpowers/specs/2026-12-04-kibo-app-design.md)).
+
+To open it today:
 
 ```bash
 kibo serve            # prints one JSON line: {"port", "token", "version", "pid"}
 ```
 
+Then open `http://127.0.0.1:<port>/?t=<token>` in a browser. The token moves out of the address bar on load.
+
+What the interface has:
+
+- **Chat:** answers with the model, time, sources and 👍/👎 feedback; photos and files attached with the clip or by
+  dragging them in; dictation; `/` opens the command menu; Parar stops a turn.
+- **Core:** a session on a folder you type, its file tree, each proposed change as a card with Aplicar, Rechazar
+  and Aplicar todos, «Deshacer último cambio» and Plan.
+- **Skills, Planes and Propuestas:** install or discard the skills Kibo proposes, add your own (by hand or with
+  Kibo), follow your plans, and approve or reject proposals with an optional note.
+- **Ajustes:** Automático, Claro or Oscuro; web search on or off; read aloud; show how Kibo decides; the installed
+  version with «Buscar actualizaciones»; and the space your chats use, with «Borrar todos».
+
 It listens only on `127.0.0.1`. Every `/api/*` route and the `/api/events` WebSocket need the token, sent as
 `Authorization: Bearer <token>` or `?t=<token>`. Chats are saved in your vault under `.kibo/chats/`.
 Photos you attach are understood on this Mac by the same Qwen3.5 model, served by `mlx_vlm.server`. They are
-shrunk to 1024 px on the longest side and never sent out. The interface
-and the native window come in later phases: see the [design](docs/superpowers/specs/2026-12-04-kibo-app-design.md).
+shrunk to 1024 px on the longest side and never sent out.
+
+Working on the interface (React + TypeScript + Vite in `kibo/app/web/`):
+
+```bash
+uv run kibo serve                                 # note its port and token
+cd kibo/app/web && npm ci
+KIBO_API=http://127.0.0.1:<port> npm run dev      # then open the Vite URL with ?t=<token>
+npm test && npm run build                         # the built dist/ is committed; CI checks it matches
+```
 
 ## Platforms (roadmap)
 
