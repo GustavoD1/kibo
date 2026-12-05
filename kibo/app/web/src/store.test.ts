@@ -44,6 +44,25 @@ describe("reduce", () => {
     s = reduce(s, { type: "event", event: { seq: 2, turn: "old", type: "say", text: "x" } });
     expect(s.turn.events).toEqual([]);
   });
+  it("adopts events that arrived before the turn id (fast turn)", () => {
+    let s = reduce(initial, { type: "event", event: { seq: 2, turn: "X", type: "done", stopped: false } });
+    s = reduce(s, { type: "event", event: { seq: 1, turn: "X", type: "say", text: "hi" } });
+    s = reduce(s, { type: "turn", id: "X", chat: "c" });
+    expect(s.turn.events.map((e) => e.seq)).toEqual([1, 2]);
+    expect(s.turn.running).toBe(false);
+    expect(s.orphans.X).toBeUndefined();
+  });
+  it("does not adopt events of a different turn", () => {
+    let s = reduce(initial, { type: "event", event: { seq: 1, turn: "old", type: "done", stopped: false } });
+    s = reduce(s, { type: "turn", id: "new" });
+    expect(s.turn.events).toEqual([]);
+    expect(s.turn.running).toBe(true);
+  });
+  it("keeps only the 5 most recent orphan turns", () => {
+    let s = initial;
+    for (let i = 1; i <= 8; i++) s = reduce(s, { type: "event", event: { seq: i, turn: `t${i}`, type: "say", text: "x" } });
+    expect(Object.keys(s.orphans)).toEqual(["t4", "t5", "t6", "t7", "t8"]);
+  });
   it("keeps the chat id of the turn and clears its events on turn_clear", () => {
     let s = reduce(initial, { type: "turn", id: "t1", chat: "c1" });
     expect(s.turn.chat).toBe("c1");
