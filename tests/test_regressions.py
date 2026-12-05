@@ -416,3 +416,9 @@ def test_core_turn_after_photo_swaps_back_to_text_server(django, monkeypatch):
     monkeypatch.setattr(django.folder, "agent_for", lambda p: Broken())
     core.answer_one("¿qué hace views.py?", django, "diario")
     assert ensured == [("diario", False)]
+
+
+def test_compare_with_a_missing_adapter_says_so_without_loading_a_model(monkeypatch):
+    from kibo import finetune
+    monkeypatch.setattr(finetune.server, "stop", lambda: pytest.fail("stopped the model server"))
+    assert finetune.compare("/no/existe")["status"] == "adapter not found"
