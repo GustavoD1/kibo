@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,9 @@ struct Server(Mutex<Option<Child>>);
 
 /// Its port, once known: the only http origin the window may show.
 static PORT: AtomicU16 = AtomicU16::new(0);
+
+/// Its pid from the moment it is spawned: quitting during start-up must not leave it running.
+static SPAWNED: AtomicU32 = AtomicU32::new(0);
 
 /// Folders where `kibo` and the tools it calls usually live. An app opened from Finder gets PATH=/usr/bin:/bin.
 fn usual_dirs(home: &Path) -> Vec<PathBuf> {
@@ -67,6 +70,7 @@ fn start_server(home: &Path) -> Result<(Child, u16, String), String> {
         .stderr(err)
         .spawn()
         .map_err(|e| format!("No pude arrancar {}: {e}", kibo.display()))?;
+    SPAWNED.store(child.id(), Ordering::SeqCst);
     let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
     let mut line = String::new();
     let _ = out.read_line(&mut line);
@@ -78,6 +82,7 @@ fn start_server(home: &Path) -> Result<(Child, u16, String), String> {
         }
         None => {
             let _ = child.wait();
+            SPAWNED.store(0, Ordering::SeqCst);
             let detail = last_lines(&std::fs::read_to_string(&log).unwrap_or_default(), 12);
             Err(format!("kibo serve no arrancó.\n\n{detail}\n\nRegistro: {}", log.display()))
         }
@@ -86,7 +91,13 @@ fn start_server(home: &Path) -> Result<(Child, u16, String), String> {
 
 /// SIGTERM first, so the backend saves its chats and frees the model it started; SIGKILL after 5 s.
 fn stop_server(app: &AppHandle) {
-    let Some(mut child) = app.state::<Server>().0.lock().unwrap().take() else { return };
+    let Some(mut child) = app.state::<Server>().0.lock().unwrap().take() else {
+        // Still starting: the child is not in the state yet.
+        match SPAWNED.load(Ordering::SeqCst) {
+            0 => return,
+            pid => return unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM); },
+        }
+    };
     unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(5) {
