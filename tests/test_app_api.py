@@ -257,3 +257,13 @@ def test_ws_bad_since_still_live():
     with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}&since=abc") as ws:
         app.state.emit({"type": "info"})
         assert ws.receive_json()["seq"] == 1
+
+
+def test_status_loaded_label(client, monkeypatch):
+    p = next(iter(api.config.PROFILES.values()))
+    monkeypatch.setattr(api.model_server, "current", lambda: {"model": p.model})
+    assert client.get("/api/status", headers=H).json()["loaded"]["label"] == (p.label or p.model.split("/")[-1])
+    monkeypatch.setattr(api.model_server, "current", lambda: {"model": "org/Some-Model-4bit"})
+    assert client.get("/api/status", headers=H).json()["loaded"]["label"] == "Some-Model-4bit"
+    monkeypatch.setattr(api.model_server, "current", lambda: None)
+    assert client.get("/api/status", headers=H).json()["loaded"] is None

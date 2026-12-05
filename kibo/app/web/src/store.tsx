@@ -8,7 +8,7 @@ export type ChatSummary = { id: string; title: string; updated: number; folder: 
 export type Chat = ChatSummary & { mode: Mode; messages: any[]; turns: any[] };
 export type Status = {
   version: string; free_gb: number; npu: boolean; dev: boolean;
-  loaded: { model: string; profile?: string; est_gb?: number; kind?: string } | null;
+  loaded: { model: string; label?: string; profile?: string; est_gb?: number; kind?: string } | null;
 };
 export type State = {
   mode: Mode;
