@@ -83,14 +83,28 @@ def settings_toml(lang: str) -> str:
     ])
 
 
+def _remember(target: Path) -> None:
+    """Point Kibo at `target`, unless that would quietly move it off another vault (2026-12-05: a test vault made
+    with KIBO_VAULT set repointed the owner's Kibo.app)."""
+    from .vaulttools.vaultpath import CONFIG_FILE, is_vault, save_vault, user_config
+    if os.environ.get("KIBO_VAULT"):
+        _say(f"KIBO_VAULT está puesta: no cambio el vault de {CONFIG_FILE}.")
+        return
+    cur = user_config().get("vault")
+    if cur and Path(cur).expanduser().resolve() != target and is_vault(Path(cur).expanduser()):
+        _say(f"Kibo sigue usando {cur}. Para usar el nuevo, pon vault = \"{target}\" en {CONFIG_FILE}.")
+        return
+    save_vault(target)
+
+
 def init(args: list[str]) -> int:
-    from .vaulttools.vaultpath import is_vault, save_vault
+    from .vaulttools.vaultpath import is_vault
     target = Path(args[0] if args else Path.home() / "kibo-vault").expanduser().resolve()
     lang = "es"
     if target.exists() and any(target.iterdir()):
         if is_vault(target):
             _say(f"{target} ya es un vault de Kibo: lo uso tal cual.")
-            save_vault(target)
+            _remember(target)
             return 0
         _say(f"{target} no está vacía. Elige una carpeta nueva o vacía.")
         return 1
@@ -106,7 +120,7 @@ def init(args: list[str]) -> int:
     subprocess.run(["git", "add", "-A"], cwd=target)
     subprocess.run(["git", "commit", "-q", "-m", "Kibo vault created by kibo init"], cwd=target,
                    capture_output=True)
-    save_vault(target)
+    _remember(target)
     _say(f"✓ Vault creado en {target}")
     _say("  Revisa kibo.toml (modelos e IAs externas) y rellena wiki/profile.md, o dile a Kibo «conóceme».")
     _say("  Siguiente paso: kibo setup --descargar   (descarga los modelos locales; tarda un rato)")
