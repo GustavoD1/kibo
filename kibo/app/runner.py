@@ -40,6 +40,7 @@ class Runner:
         self._running: dict | None = None  # {id, chat} of the turn in _thread, for clients that load mid-turn
         self._interruptible = False
         self._sessions: dict[str, tuple[agent.Session, object]] = {}
+        self._finish = threading.Event()
 
     def _record(self, ev: dict) -> None:
         self._events.append(ev)
@@ -85,7 +86,12 @@ class Runner:
         return self._start(lambda tid: self._turn(tid, chat, text, files), chat, pre)
 
     def voice(self, chat_id: str) -> str:
+        self._finish.clear()
         return self._start(self._listen, chat_id=chat_id)
+
+    def finish_voice(self) -> None:
+        """«Pulsa otra vez»: stop recording and transcribe what was said (Enter in the terminal)."""
+        self._finish.set()
 
     def forget(self, chat_id: str) -> None:
         self._sessions.pop(chat_id, None)
@@ -171,8 +177,14 @@ class Runner:
         from .. import voice
         with tempfile.TemporaryDirectory() as d:
             wav = Path(d) / "voz.wav"
+            last = [0.0]
+
+            def tick(level, spoke, secs):  # the terminal's meter, as events (about 6 a second)
+                if secs - last[0] >= 0.15:
+                    last[0] = secs
+                    self._emit({"type": "voice_level", "turn": tid, "level": round(level, 2), "spoke": spoke})
             try:
-                voice.record(wav, out=io.StringIO())
+                voice.record(wav, out=io.StringIO(), on_tick=tick, finish=self._finish)
             except voice.MicError as exc:  # the owner's words, not «Algo falló»
                 ui.warn(str(exc))
                 return

@@ -93,7 +93,7 @@ describe("Composer", () => {
   it("a recording that hears nothing says why instead of going quiet", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
-    await screen.findByPlaceholderText("Escuchando…");
+    await screen.findByPlaceholderText("Escuchando… habla cuando quieras");
     act(() => {
       push({ type: "event", event: { seq: 1, turn: "v1", type: "warn", text: "No te he oído. Prueba a hablar más cerca del micrófono." } as any });
       push({ type: "event", event: { seq: 2, turn: "v1", type: "done", stopped: false } as any });
@@ -102,10 +102,21 @@ describe("Composer", () => {
     expect(screen.getByPlaceholderText("Escribe un mensaje")).toBeTruthy();
   });
 
+  it("shows the live meter and a second press finishes the dictation", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
+    await screen.findByPlaceholderText("Escuchando… habla cuando quieras");
+    act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "voice_level", level: 0.8, spoke: true } as any }));
+    expect(screen.getByPlaceholderText(/Te escucho/)).toBeTruthy();
+    expect(document.querySelectorAll(".meter i.on").length).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Terminar de dictar" }));
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/voice/finish" && c.init?.method === "POST")).toBe(true));
+  });
+
   it("an empty transcription is said", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
-    await screen.findByPlaceholderText("Escuchando…");
+    await screen.findByPlaceholderText("Escuchando… habla cuando quieras");
     act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "voice_text", text: " " } as any }));
     expect(await screen.findByText(/No he entendido nada/)).toBeTruthy();
   });
@@ -113,7 +124,7 @@ describe("Composer", () => {
   it("Parar while recording shows no error", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
-    await screen.findByPlaceholderText("Escuchando…");
+    await screen.findByPlaceholderText("Escuchando… habla cuando quieras");
     act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "done", stopped: true } as any }));
     await waitFor(() => expect(screen.getByPlaceholderText("Escribe un mensaje")).toBeTruthy());
     expect(screen.queryByText(/No he podido grabar/)).toBeNull();

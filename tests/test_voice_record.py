@@ -63,3 +63,14 @@ def test_no_voice_says_so_and_closes(monkeypatch, tmp_path):
     with pytest.raises(voice.MicError, match="No llega ningún sonido"):
         voice.record(tmp_path / "v.wav", out=io.StringIO())
     assert streams[0].closed
+
+
+def test_meter_ticks_and_finish_stops_like_enter(monkeypatch, tmp_path):
+    _fake_sd(monkeypatch, open_delay=0, level=2000)  # someone speaking, never silent: only «finish» ends it
+    ticks, finish = [], threading.Event()
+    threading.Timer(1.0, finish.set).start()
+    t0 = time.time()
+    secs, spoke = voice.record(tmp_path / "v.wav", out=io.StringIO(), on_tick=lambda *a: ticks.append(a),
+                               finish=finish)
+    assert spoke and time.time() - t0 < 3 and secs > 0.5
+    assert ticks and 0 < ticks[-1][0] <= 1 and ticks[-1][1] is True  # a 0-1 level and «te escucho»

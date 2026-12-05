@@ -52,8 +52,17 @@ def threshold_for(floor: float) -> float:
 DEBUG_LOG = STATE_DIR / "voice-debug.log"
 
 
-def record(path: Path, out=sys.stdout) -> tuple[float, bool]:
+def _debug(line: str) -> None:
+    try:
+        with open(DEBUG_LOG, "a") as f:
+            f.write(f"{now().isoformat(timespec='seconds')} {line}\n")
+    except OSError:
+        pass
+
+
+def record(path: Path, out=sys.stdout, on_tick=None, finish: threading.Event | None = None) -> tuple[float, bool]:
     """Record until Enter, ~1.8 s of silence after speaking, or Ctrl+C, with a live level meter.
+    The app passes `on_tick(level 0-1, spoke, seconds)` for its own meter and `finish` (its «pulsa otra vez» = Enter).
 
     The threshold adapts to the room: the first 0.3 s set the noise floor. The meter shows the level relative
     to that threshold (green = voice). A select() loop watches for Enter, so the terminal never hangs.
@@ -93,15 +102,18 @@ def record(path: Path, out=sys.stdout) -> tuple[float, bool]:
     out.flush()
     th = threading.Thread(target=_open, daemon=True)
     th.start()
+    t_open = time.time()
     th.join(OPEN_TIMEOUT)
     with lock:
         if "s" not in opened:
             opened["gave_up"] = True
     if "s" not in opened:
+        _debug(f"open failed after {time.time() - t_open:.1f}s: {opened.get('e', 'timeout')}")
         out.write("\r\033[K")
         raise MicError(f"El micrófono no responde. {MIC_HELP}" if "e" not in opened else
                        f"No puedo abrir el micrófono ({opened['e']}). {MIC_HELP}")
     stream = opened["s"]
+    open_s = time.time() - t_open
     time.sleep(0.3)
     floor = float(np.percentile(levels, 30)) if levels else 0.0
     threshold = threshold_for(floor)
@@ -127,6 +139,10 @@ def record(path: Path, out=sys.stdout) -> tuple[float, bool]:
             hint = "te escucho · me callo y lo envío solo" if spoke else "habla cuando quieras · Enter para parar"
             out.write(f"\r\033[K  \033[31m●\033[0m {secs:4.1f}s  {''.join(hist)}  \033[2m{hint}\033[0m")
             out.flush()
+            if on_tick:
+                on_tick(min(ratio, 3.0) / 3, spoke, secs)
+            if finish is not None and finish.is_set():
+                break
             if sys.stdin.isatty() and select.select([sys.stdin], [], [], 0)[0]:
                 sys.stdin.readline()
                 break
@@ -146,7 +162,7 @@ def record(path: Path, out=sys.stdout) -> tuple[float, bool]:
         try:
             with open(DEBUG_LOG, "a") as f:
                 f.write(f"{now().isoformat(timespec='seconds')} floor={floor:.0f} threshold={threshold:.0f} "
-                        f"peak={peak:.0f} voiced_ticks={voiced} spoke={spoke}\n")
+                        f"peak={peak:.0f} voiced_ticks={voiced} spoke={spoke} open={open_s:.1f}s\n")
         except OSError:
             pass
     audio = np.concatenate(chunks) if chunks else np.zeros((0, 1), dtype="int16")
@@ -170,10 +186,18 @@ def transcribe(path: Path, language: str | None = None) -> str:
     args += (["--model-path", str(mp)] if mp else
              ["--model-prefix", "openai", "--model", WK_MODEL, "--download-model-path", str(WK_DIR),
               "--download-tokenizer-path", str(WK_DIR)])
-    proc = subprocess.run(args, capture_output=True, text=True, timeout=600)
+    import time
+    t0 = time.time()
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _debug(f"transcribe failed: {exc}")
+        raise RuntimeError(f"No he podido transcribir: {exc}") from None
+    lines = [l.strip() for l in proc.stdout.splitlines() if l.strip()]
+    _debug(f"transcribe rc={proc.returncode} {time.time() - t0:.1f}s chars={len(lines[-1]) if lines else 0}"
+           + (f" stderr={proc.stderr.strip()[-200:]!r}" if proc.returncode or not lines else ""))
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip()[-300:] or "whisperkit failed")
-    lines = [l.strip() for l in proc.stdout.splitlines() if l.strip()]
     return lines[-1] if lines else ""
 
 

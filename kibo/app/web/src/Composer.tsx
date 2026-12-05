@@ -47,6 +47,9 @@ export default function Composer({ children }: { children: ReactNode }) {
   const { mode, currentChat, turn } = state;
   const blocked = mode === "core" && !currentChat;
   const running = turn.running;
+  // the terminal's meter: the last levels of this recording, and whether it has heard speech yet
+  const lv = recording ? turn.events.filter((e) => e.type === "voice_level").slice(-12) as Extract<typeof turn.events[number], { type: "voice_level" }>[] : [];
+  const heard = lv.length > 0 && lv[lv.length - 1].spoke;
   const menuOpen = !menuOff && /^\/\S*$/.test(text);
 
   useEffect(() => {
@@ -116,6 +119,10 @@ export default function Composer({ children }: { children: ReactNode }) {
   }
 
   async function mic() {
+    if (recording) { // «pulsa otra vez»: stop and transcribe what was said, like Enter in the terminal
+      api("/api/voice/finish", { method: "POST" }).catch((e) => setError(msg(e)));
+      return;
+    }
     if (busy.current || blocked || running) return;
     busy.current = true;
     setError("");
@@ -160,10 +167,17 @@ export default function Composer({ children }: { children: ReactNode }) {
           <button className="cbtn" aria-label="Adjuntar" disabled={blocked} onClick={() => files.current?.click()}><Icon name="clip" /></button>
           <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <textarea ref={box} rows={1} value={text} disabled={blocked} aria-label="Mensaje"
-            placeholder={blocked ? "Elige una carpeta para empezar" : recording ? "Escuchando…" : "Escribe un mensaje"}
+            placeholder={blocked ? "Elige una carpeta para empezar" : recording ? (heard ? "Te escucho… me callo y lo escribo solo, o pulsa el micro" : "Escuchando… habla cuando quieras") : "Escribe un mensaje"}
             aria-controls={menuOpen ? SLASH_MENU_ID : undefined} aria-expanded={menuOpen} aria-activedescendant={menuOpen ? active : undefined}
             onChange={(e) => { setText(e.target.value); setMenuOff(false); }} onKeyDown={keys} />
-          <button className={`cbtn${recording ? " rec" : ""}`} aria-label="Dictar" aria-pressed={recording} disabled={blocked || running} onClick={mic}><Icon name="mic" /></button>
+          {recording && (
+            <span className="meter" aria-hidden="true">
+              {Array.from({ length: 12 }, (_, i) => lv[i - 12 + lv.length]).map((e, i) => (
+                <i key={i} className={e && e.level >= 1 / 3 ? "on" : ""} style={{ height: `${Math.max(2, Math.round((e?.level ?? 0) * 16))}px` }} />
+              ))}
+            </span>
+          )}
+          <button className={`cbtn${recording ? " rec" : ""}`} aria-label={recording ? "Terminar de dictar" : "Dictar"} aria-pressed={recording} disabled={blocked || (running && !recording)} onClick={mic}><Icon name="mic" /></button>
           {running
             ? <button className="cbtn send" aria-label="Parar" onClick={stop}><Icon name="stop" /></button>
             : <button className="cbtn send" aria-label="Enviar" disabled={blocked} onClick={send}><Icon name="up" /></button>}

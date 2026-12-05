@@ -272,6 +272,11 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     def voice(b: Voice):
         return {"turn": runner.voice(b.chat)}
 
+    @api.post("/voice/finish")
+    def voice_finish():
+        runner.finish_voice()
+        return {"ok": True}
+
     @api.post("/settings")
     def settings(b: Settings):
         out = runner.settings(b.model, b.speak, b.details)
