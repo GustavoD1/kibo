@@ -56,6 +56,9 @@ class Runner:
             ui.settings["model"] = model  # set_model would print ok(), which could land in a running turn
         if speak is not None:
             ui.settings["speak"] = speak
+            if not speak:
+                from .. import voice
+                voice.stop_speaking()  # turning it off mid-answer must cut it, not wait for the end
         if details is not None:
             ui.settings["details"] = details
         return dict(ui.settings)
@@ -171,7 +174,9 @@ class Runner:
             tail = ev[max(i for i, e in enumerate(ev) if e["type"] == "answer") + 1:]
             meta["after"] = [{"type": e["type"], "text": e["text"]} for e in tail if e["type"] in ("ok", "warn", "error")]
             meta["applied"] = [c for e in tail if e["type"] == "changes" for c in e["changes"]]
-        chat.messages.append({"role": "kibo", "text": reply, "files": [], "meta": meta})
+        made = [c[1:] for c in meta.get("applied", []) if c[:1] == "+" and chat.mode == "chat"]
+        made = [n for n in made if (chats.ROOT / "files" / chat.id / n).is_file()]  # a document made in the chat
+        chat.messages.append({"role": "kibo", "text": reply, "files": made, "meta": meta})
         chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
         chats.save(chat)
 
@@ -227,9 +232,11 @@ class Runner:
         if chat.mode == "core" and chat.folder:
             ws = core.open_folder(chat.folder)
             folder = core.Folder(ws, ws.overview())
+        files_dir = chats.ROOT / "files" / chat.id if chat.mode == "chat" else None
         m = chat.messages
         log = [(a["text"], b["text"]) for a, b in zip(m, m[1:]) if a.get("role") == "user" and b.get("role") == "kibo"]
-        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log), folder)
+        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log,
+                                                    files_dir=files_dir), folder)
         return self._sessions[chat.id]
 
     def _turn(self, tid: str, chat, text: str, files: list[str]) -> None:

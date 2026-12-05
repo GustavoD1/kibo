@@ -23,4 +23,11 @@ describe("DiffCard", () => {
     expect(document.querySelectorAll(".dl.del").length).toBe(1);
     expect(screen.getByText("Aplicado")).toBeTruthy();
   });
+  it("a new document shows its summary and keeps the text behind Ver vista previa", () => {
+    render(<DiffCard panel={{ title: "✎ nuevo Informe.docx", subtitle: "Documento nuevo · 7 palabras", body: "+Título\n+Una frase" }} q={q} />);
+    expect(screen.getByText("Documento nuevo · 7 palabras")).toBeTruthy();
+    const d = document.querySelector("details")!;
+    expect(d.open).toBe(false);
+    expect(d.querySelector("summary")!.textContent).toBe("Ver vista previa");
+  });
 });

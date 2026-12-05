@@ -50,7 +50,8 @@ WEB_INSTRUCTIONS = """Decide whether a question can only be answered well with u
 internet. Answer WEB only when the answer depends on what is happening now or changed recently: news, recent events, \
 the latest products, models or versions, releases, current prices, weather, sports results, who currently holds a \
 job. Answer LOCAL for everything else: definitions, history, science, how-to, code, translations, recipes, ideas, \
-advice, writing, and questions about the user's own life, notes or projects.
+advice, writing, questions about the user's own life, notes or projects, and short replies in the conversation \
+(yes, no, thanks, ok, giving permission, go ahead).
 Examples:
 ¿Qué es un agujero negro? -> LOCAL
 ¿Cuál es el último modelo de Google? -> WEB
@@ -58,16 +59,47 @@ Escríbeme un email para mi jefe -> LOCAL
 What happened with Tesla this month? -> WEB
 ¿Qué tengo pendiente esta semana? -> LOCAL
 ¿Cuánto vale el oro? -> WEB
+¿Quién dirige ahora Google? -> WEB
+Tienes mi permiso -> LOCAL
+Vale, hazlo -> LOCAL
+Ok, go on -> LOCAL
 Reply with one word: WEB or LOCAL."""
 
 
 def needs_web(question: str) -> bool:
     """Does answering need today's information? Understands the sentence instead of matching words. 61/61 on
-    our Spanish/English test set (2026-12-03), ~0.3 s. False when the Apple model is not available."""
+    our Spanish/English test set (2026-12-03), ~0.3 s. False when the Apple model is not available.
+    2026-12-05: short replies and «who holds X now» added (41/44 on a new set, was 38/44)."""
     if not available():
         return False
     try:
         out = ask(f"{question.strip()[:600]} ->", WEB_INSTRUCTIONS, timeout=10).upper()
+    except Exception:  # noqa: BLE001
+        return False
+    return "WEB" in out and "LOCAL" not in out
+
+
+DOC_WEB_INSTRUCTIONS = """Someone asks for a document (Word, PDF, Excel, slides). Decide whether writing it well needs \
+up-to-date facts from the internet. Answer WEB when its topic depends on the present or recent changes: current \
+politics or government, who holds a job now, news, recent events, the current state of a country, market, company, \
+technology or sport, current prices, rates or laws, the latest products or versions. Answer LOCAL when it does not: \
+blank documents, templates, letters, CVs, recipes, timeless explanations, history, science, how-to, exercises, the \
+user's own notes, folder or projects.
+Examples:
+Créame un Word sobre la situación económica de Argentina -> WEB
+Hazme un PDF con la receta de la paella -> LOCAL
+Write a report on the latest AI models -> WEB
+Créame un Word en blanco -> LOCAL
+Reply with one word: WEB or LOCAL."""
+
+
+def doc_needs_web(request: str) -> bool:
+    """needs_web() reads «créame un Word sobre la política española» as writing → LOCAL (2026-12-05). This asks about
+    the document's topic instead: 24/24 on a Spanish/English set. False without the Apple model."""
+    if not available():
+        return False
+    try:
+        out = ask(f"{request.strip()[:600]} ->", DOC_WEB_INSTRUCTIONS, timeout=10).upper()
     except Exception:  # noqa: BLE001
         return False
     return "WEB" in out and "LOCAL" not in out

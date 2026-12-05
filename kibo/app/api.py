@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config, core, memory, npu, skills, ui
+from .. import version as kibo_version
 from .. import server as model_server
 from ..planner import TOOL_DESC
 from . import chats, library, update
@@ -28,6 +30,7 @@ from .runner import Busy, Runner
 
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 50 * 1024 * 1024
+DOWNLOADS = Path.home() / "Downloads"
 
 
 class NewChat(BaseModel):
@@ -155,7 +158,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         if model and isinstance(model, str):  # server.json is unvalidated
             prof = next((x for x in config.PROFILES.values() if x.model == model), None)
             cur = {**cur, "label": (prof and prof.label) or model.split("/")[-1]}
-        return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
+        return {"version": kibo_version(), "free_gb": round(memory.available_gb(), 1),
                 "loaded": cur, "npu": npu.available(), "dev": _editable(), "running": runner.running()}
 
     @api.get("/models")
@@ -227,6 +230,20 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     def get_file(chat_id: str, name: str):
         return FileResponse(chats.file_path(chat_id, name))
 
+    @api.post("/chats/{chat_id}/files/{name}/download")
+    def download_file(chat_id: str, name: str):
+        """«Descargar» a document Kibo made in the chat: a copy in Downloads, shown in Finder (the app's web view
+        cannot save files itself)."""
+        DOWNLOADS.mkdir(parents=True, exist_ok=True)
+        src = chats.file_path(chat_id, name)
+        out, n = DOWNLOADS / src.name, 1
+        while out.exists():  # never overwrite one the owner already has
+            out, n = DOWNLOADS / f"{src.stem} ({n}){src.suffix}", n + 1
+        shutil.copy2(src, out)
+        if sys.platform == "darwin":
+            subprocess.run(["open", "-R", str(out)], check=False)
+        return {"path": str(out)}
+
     @api.post("/chats/{chat_id}/messages")
     def message(chat_id: str, b: Message):
         return {"turn": runner.submit(chat_id, b.text, b.files)}
@@ -292,14 +309,13 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.get("/version")
     def version():
-        installed, dev = importlib.metadata.version("kibo"), _editable()
+        installed, dev = kibo_version(), _editable()
         out = {"installed": installed, "latest": None, "newer": False, "dev": dev, "error": None}
-        if not dev:
-            try:
-                out["latest"] = update.latest()
-                out["newer"] = _ver(out["latest"]) > _ver(installed)
-            except (RuntimeError, ValueError) as e:
-                out["error"] = str(e)
+        try:  # a development copy also compares: it updates with git, but should know a release is ahead
+            out["latest"] = update.latest()
+            out["newer"] = _ver(out["latest"]) > _ver(installed)
+        except (RuntimeError, ValueError) as e:
+            out["error"] = str(e)
         return out
 
     @api.post("/update")
