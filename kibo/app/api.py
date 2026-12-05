@@ -202,6 +202,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
                 raise too_big
         return {"name": await run_in_threadpool(chats.add_file, chat_id, name, bytes(data))}
 
+    @api.get("/chats/{chat_id}/files/{name}")
+    def get_file(chat_id: str, name: str):
+        return FileResponse(chats.file_path(chat_id, name))
+
     @api.post("/chats/{chat_id}/messages")
     def message(chat_id: str, b: Message):
         return {"turn": runner.submit(chat_id, b.text, b.files)}
