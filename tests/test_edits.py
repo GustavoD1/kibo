@@ -206,9 +206,11 @@ def test_core_agent_can_delete(django):
 
 def test_after_review_the_model_knows_what_was_written():
     """Next turn the model is told «ya está hecho» instead of believing the file is only proposed."""
-    note = core.outcome_note(["+Documento.docx"], ["otro.md"])
+    note = core.outcome_note(["+Documento.docx"], ["otro.md"], "/Users/x/Práctica AII")
     assert "ya está hecho" in note and "Documento.docx" in note and "otro.md" in note
-    assert core.outcome_note([], []) == ""
+    # 2026-12-05: asked «¿dónde se ha guardado?», Gemma read the note as a complaint about a missing proposal
+    assert "/Users/x/Práctica AII" in note and "no la escribe el owner" in note
+    assert core.outcome_note([], [], "/x") == ""
 
 
 def test_the_model_cannot_announce_the_owners_yes():
