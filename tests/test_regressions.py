@@ -503,3 +503,40 @@ def test_a_web_skill_is_told_the_search_is_already_done(monkeypatch):
     except Exception:  # noqa: BLE001  (what happens after the model call does not matter here)
         pass
     assert seen and "No hay ninguna herramienta para buscar" in seen[0] and "Texto" in seen[0]
+
+
+# --- 2026-12-05 testing the app ---------------------------------------------------------------------------------
+def test_app_can_create_skills_and_plans(monkeypatch):
+    """The app has no tty but asks through its sink: «Crear skills necesita tu confirmación» blocked it."""
+    from kibo import __main__ as chat
+    from kibo import skills
+    monkeypatch.setattr(chat.sys.stdin, "isatty", lambda: False, raising=False)
+    from unittest.mock import MagicMock
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    asked = []
+    monkeypatch.setattr(ui, "ask", lambda q, *a, **k: asked.append(q) or "n")
+    monkeypatch.setattr(ui, "warn", lambda m: pytest.fail(m) if "confirmación" in m else None)
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(skills, "draft_local", lambda *a: _draft())
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    chat.create_skill_flow("Crea una skill que cuando la nombre me mande el enlace del escudo del sevilla")
+    assert any("guardar" in q for q in asked)
+
+
+def test_turning_voice_off_stops_it(monkeypatch, tmp_path):
+    """2026-12-05: «si lo desactivas, sigue hablando»."""
+    from kibo.app.runner import Runner
+    stopped = []
+    monkeypatch.setattr(voice, "stop_speaking", lambda: stopped.append(1))
+    Runner.settings(object.__new__(Runner), speak=False)
+    assert stopped
+
+
+def test_source_checkout_reports_its_own_version():
+    """2026-12-05: Settings said «Instalada: 0.2.0» on 0.3.1 (an editable install freezes its metadata)."""
+    import tomllib
+    from pathlib import Path
+
+    import kibo
+    want = tomllib.loads((Path(kibo.__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
+    assert kibo.version() == want

@@ -151,8 +151,8 @@ def list_skills_flow() -> str:
 def create_skill_flow(text: str) -> None:
     """Owner asked for a skill: draft → show summary + exact skill.md → save / edit / discard."""
     from . import skills
-    if not sys.stdin.isatty():
-        ui.warn("Crear skills necesita tu confirmación: pídemelo en el chat de kibo.")
+    if not ui.interactive():
+        ui.warn("Crear skills necesita tu confirmación: pídemelo en el chat de Kibo.")
         return
     ext = executors.default()
     who = ui.ask("¿Quién redacta la skill?  l = yo, en local (por defecto)"
@@ -240,8 +240,8 @@ def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", co
 
 def plan_flow(goal: str, planner_name: str | None, session: agent.Session) -> str | None:
     """«planifica X»: analysis → steps with owner and guide → owner's yes → step by step, each with its own yes."""
-    if not sys.stdin.isatty():
-        ui.warn("Planificar necesita tu confirmación: pídemelo en el chat de kibo.")
+    if not ui.interactive():
+        ui.warn("Planificar necesita tu confirmación: pídemelo en el chat de Kibo.")
         return None
     planner = executors.get(planner_name)
     if planner and (not planner.automatic or not planner.available() or delegate.budget_left() <= 0):
