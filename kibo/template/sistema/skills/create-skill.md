@@ -21,14 +21,14 @@ Two entry points, one installer (`kibo/skills.py`):
 
 **A. The owner asks for a skill** ("crea una skill que…", "hazme una skill…"):
 1. Ask who drafts it: Kibo locally (default) or the default external AI (daily budget).
-2. Draft a structured skill: name, summary, trigger, keywords (2-6 phrases the owner would say), tools (only from the tool list), weight, inputs, steps (3-8), output, never.
-3. Validate: unique name, valid tools, keywords not used by other skills, Never present, no secrets.
-4. Show the owner a summary plus the exact `skill.md` and ask: save / edit / discard. On "edit", redraft with the owner's change.
-5. Only on the owner's "sí": write `sistema/skills/<name>.md`, add a row to `_index.md`, keep an applied proposal as the audit trail, log it. The router and planner use it from the next request (keywords and tools live in its frontmatter).
+2. Draft a simple skill: name (also its /name command), description (what it does and when to use it, with the owner's words), free instructions, and two yes/no answers: may it search the web, may it write notes. Tools follow from those two answers.
+3. Validate: unique name, description and instructions present, no secrets.
+4. Show the owner its description and instructions (not the file) and ask: save / edit / discard. On "edit", redraft with the owner's change.
+5. Only on the owner's "sí": write `sistema/skills/<name>.md`, add a row to `_index.md`, keep an applied proposal as the audit trail, log it. From the next request Kibo picks it by reading its description (Apple's on-device model), or the owner writes /name. In the app the owner can switch it off or delete it.
 
 **B. Nightly candidates** (22:30 close):
 1. The nightly analyst (an external AI if configured, see `delegation.md`) reviews the day's requests, failures and corrections, and proposes 0-3 skills only when there is a real pattern.
-2. Valid candidates go to `propuestas/<date>-skills-candidatas.md`, each with a summary, evidence and the exact `skill.md`, plus a `- [ ] Instalar` checkbox.
+2. Valid candidates go to `propuestas/<date>-skills-candidatas.md`, each with its description, evidence and instructions, plus a `- [ ] Instalar` checkbox.
 3. The owner ticks the ones they want in Obsidian. Kibo installs ticked candidates on its next run (or `kibo --skills`). Unticked files are archived after 7 days.
 
 ## Output

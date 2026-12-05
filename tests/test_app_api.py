@@ -115,18 +115,25 @@ def test_decide_inside():
         p.unlink()
 
 
-def test_add_skill(client):
-    d = {"name": "preparar-examen", "title": "Preparar examen", "summary": "Prepara un examen.", "trigger": "al pedirlo",
-         "keywords": ["preparar examen", "estudiar para"], "tools": ["search"], "weight": "routine",
-         "inputs": ["tema"], "steps": ["Buscar notas", "Resumir", "Preguntar"], "output": "Un resumen.", "never": ["Inventar"]}
+def test_add_switch_and_delete_a_skill(client):
+    """2026-12-06: a skill is name + description + instructions; the app switches it off and deletes it."""
+    d = {"name": "preparar-examen", "description": "Cuando pida preparar un examen, le hago un resumen y preguntas.",
+         "instructions": "1. Busca sus notas del tema.\n2. Resume.\n3. Hazle 5 preguntas.", "web": False, "write": False}
     path = VAULT / "sistema" / "skills" / "preparar-examen.md"
+    index = VAULT / "sistema" / "skills" / "_index.md"
+    def mine():
+        return next(s for s in client.get("/api/skills", headers=H).json()["mine"] if s["name"] == "preparar-examen")
     try:
         r = client.post("/api/skills", headers=H, json=d)
         assert r.status_code == 200, r.text
-        assert path.exists()
-        assert any(s["name"] == "preparar-examen" and s["summary"] == "Prepara un examen."
-                   for s in client.get("/api/skills", headers=H).json()["mine"])
+        e = mine()
+        assert e["summary"] == d["description"] and "Hazle 5 preguntas" in e["instructions"] and e["active"]
         assert client.post("/api/skills", headers=H, json=d).status_code == 400
+        assert client.patch("/api/skills/preparar-examen", headers=H, json={"active": False}).status_code == 200
+        assert mine()["active"] is False and "status: off" in path.read_text()
+        assert client.delete("/api/skills/preparar-examen", headers=H).status_code == 200
+        assert not path.exists() and "`preparar-examen.md`" not in index.read_text()
+        assert client.delete("/api/skills/query-vault", headers=H).status_code == 400   # Kibo's own: never
     finally:
         path.unlink(missing_ok=True)
 
@@ -310,7 +317,7 @@ def test_proposed_skill_carries_file_and_draft():
     p.write_text("---\nstatus: pending\n---\n# C\n" + "<!-- kibo-skill-json:" + json.dumps(d) + " -->\n")
     try:
         e = next(x for x in library.list_skills()["proposed"] if x["name"] == "zz-candidata")
-        assert e["file"] == "propuestas/zz-test-skills-candidatas.md" and e["draft"]["steps"] == ["a", "b"]
+        assert e["file"] == "propuestas/zz-test-skills-candidatas.md" and e["instructions"].startswith("1. a\n2. b")
     finally:
         p.unlink()
 

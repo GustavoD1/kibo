@@ -5,19 +5,22 @@ import SkillForm from "./SkillForm";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("SkillForm", () => {
-  it("shows the server's 400 detail inline when the name is missing", async () => {
-    const f = vi.fn(async (url: string, init?: RequestInit) =>
-      url === "/api/tools" ? new Response(JSON.stringify([{ name: "search", desc: "buscar" }]))
-        : new Response(JSON.stringify({ detail: "herramientas no válidas: ninguna" }), { status: 400 }));
+  it("has only name, description, instructions and two yes/no questions", () => {
+    render(<SkillForm onSaved={() => {}} onCancel={() => {}} />);
+    expect(screen.getAllByRole("textbox")).toHaveLength(3);
+    expect(screen.getAllByRole("checkbox").map((c) => c.parentElement!.textContent)).toEqual(["Puede buscar en internet", "Puede escribir en tus notas"]);
+  });
+  it("posts the three texts and the two answers, and shows the server's 400 inline", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ detail: "escribe qué debe hacer Kibo" }), { status: 400 }));
     vi.stubGlobal("fetch", f);
     const onSaved = vi.fn();
     render(<SkillForm onSaved={onSaved} onCancel={() => {}} />);
-    await screen.findByRole("checkbox", { name: /search/ });
+    fireEvent.change(screen.getByRole("textbox", { name: /Nombre/ }), { target: { value: "escudo-sevilla" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Puede buscar en internet" }));
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => screen.getByRole("alert"));
-    expect(screen.getByRole("alert").textContent).toBe("herramientas no válidas: ninguna");
+    expect(screen.getByRole("alert").textContent).toBe("escribe qué debe hacer Kibo");
     expect(onSaved).not.toHaveBeenCalled();
-    const post = f.mock.calls.find((c) => c[0] === "/api/skills")!;
-    expect(JSON.parse(post[1]!.body as string)).toMatchObject({ name: "", tools: [], steps: [], weight: "routine" });
+    expect(JSON.parse((f.mock.calls[0] as any)[1].body)).toEqual({ name: "escudo-sevilla", description: "", instructions: "", web: true, write: false });
   });
 });

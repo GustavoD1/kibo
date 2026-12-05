@@ -217,12 +217,11 @@ def route(request: str, force_skill: str | None = None) -> Route:
         reasons.append(f"skill /{force_skill} elegida por ti")
         from .skills import dynamic
         dyn_weight = next((sk["weight"] for sk in dynamic() if sk["name"] == force_skill), None)
-    elif skill == DEFAULT_SKILL:  # skills Kibo created itself: keywords live in their frontmatter
-        from .skills import dynamic
-        for sk in dynamic():
-            if any(fold(k) in text for k in sk["keywords"]):
-                skill, dyn_weight = sk["name"], sk["weight"]
-                break
+    elif skill == DEFAULT_SKILL:  # the owner's own skills: picked by understanding their description
+        from .skills import dynamic, match
+        if found := match(request):
+            skill = found
+            dyn_weight = next((sk["weight"] for sk in dynamic() if sk["name"] == found), None)
     if not force_skill and skill == "propose-research" and EXPLICIT_WEB.search(request) and not re.search(
             r"propuesta|propon|aprend", text):  # «investiga en internet X»: answer it now with the web
         skill = DEFAULT_SKILL

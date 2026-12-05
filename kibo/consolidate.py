@@ -236,7 +236,8 @@ def nightly_analysis(d: dict, report: dict) -> list[str] | None:
     reqs = day_requests(d["day"])
     if not reqs:
         return None
-    existing = {p.stem: (parse_frontmatter(p.read_text(encoding="utf-8")) or {}).get("trigger", "")
+    existing = {p.stem: skills.unquote((fm := parse_frontmatter(p.read_text(encoding="utf-8")) or {}).get(
+                "description") or fm.get("trigger"))
                 for p in skills.SKILLS_DIR.glob("*.md") if not p.name.startswith("_")}
     from .planner import SKILL_DESC
     existing.update({k: v for k, v in SKILL_DESC.items() if k not in existing})  # built-in skills too
@@ -249,8 +250,7 @@ def nightly_analysis(d: dict, report: dict) -> list[str] | None:
         '- "candidates": 0-3 skills nuevas, cada una {"evidence": "por qué (cita peticiones)", "skill": '
         f"<objeto con este esquema>}}. Esquema de skill: {schema}\n"
         "Propón una skill solo si hay un patrón real: 2+ peticiones parecidas, fallos repetidos o una "
-        "corrección del owner. No dupliques skills existentes. Herramientas válidas: "
-        f"{', '.join(skills.tool_names())}. Nada de internet.\n\n"
+        "corrección del owner. No dupliques skills existentes. web: false.\n\n"
         f"Skills existentes: {json.dumps(existing, ensure_ascii=False)}\n"
         f"Datos del día: {json.dumps({**d, 'requests': reqs}, ensure_ascii=False)[:12000]}")
     if find_secret(prompt):

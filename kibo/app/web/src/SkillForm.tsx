@@ -1,53 +1,35 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "./api";
 
-type Tool = { name: string; desc: string };
-const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
-
-/** Manual skill form: the server's `validate` errors come back as a 400 and show inline. */
+/** A skill is a name, a description and instructions, like a Claude skill (owner, 2026-12-06).
+ *  The server's `validate` errors come back as a 400 and show inline. */
 export default function SkillForm({ onSaved, onCancel }: { onSaved: () => void; onCancel: () => void }) {
-  const [v, setV] = useState({ name: "", title: "", summary: "", trigger: "", keywords: "", inputs: "", steps: "", output: "", never: "", weight: "routine" });
-  const [tools, setTools] = useState<Tool[]>([]);
-  const [picked, setPicked] = useState<string[]>([]);
+  const [v, setV] = useState({ name: "", description: "", instructions: "" });
+  const [web, setWeb] = useState(false);
+  const [write, setWrite] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api<Tool[]>("/api/tools").then(setTools).catch(() => {}); }, []);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV((o) => ({ ...o, [k]: e.target.value }));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
     setBusy(true); setError("");
-    const body = { ...v, keywords: lines(v.keywords), inputs: lines(v.inputs), steps: lines(v.steps), never: lines(v.never), tools: picked };
-    try { await api("/api/skills", { method: "POST", body: JSON.stringify(body) }); onSaved(); }
+    try { await api("/api/skills", { method: "POST", body: JSON.stringify({ ...v, web, write }) }); onSaved(); }
     catch (err) { setError(err instanceof Error ? err.message : "Algo falló"); setBusy(false); }
   };
-  const field = (k: keyof typeof v, label: string, area = false, hint = "") => (
-    <label>{label}{hint && <span className="hint"> ({hint})</span>}
-      {area ? <textarea rows={3} value={v[k]} onChange={set(k)} /> : <input value={v[k]} onChange={set(k)} />}
-    </label>
-  );
   return (
     <form className="skillform" onSubmit={save}>
-      {field("name", "Nombre", false, "kebab-case, p. ej. preparar-examen")}
-      {field("title", "Título")}
-      {field("summary", "Resumen", true)}
-      {field("trigger", "Cuándo se activa")}
-      {field("keywords", "Frases de activación", true, "una por línea")}
-      <fieldset><legend>Herramientas</legend>
-        {tools.map((t) => (
-          <label key={t.name} className="chk">
-            <input type="checkbox" checked={picked.includes(t.name)} onChange={(e) => setPicked((p) => e.target.checked ? [...p, t.name] : p.filter((x) => x !== t.name))} />
-            <span>{t.name} <span className="hint">{t.desc}</span></span>
-          </label>
-        ))}
-      </fieldset>
-      <label>Peso
-        <select value={v.weight} onChange={set("weight")}><option value="routine">Rutina</option><option value="complex">Compleja</option></select>
+      <label>Nombre<span className="hint"> (también la usas escribiendo /nombre)</span>
+        <input value={v.name} onChange={set("name")} placeholder="escudo-sevilla" />
       </label>
-      {field("inputs", "Qué necesita", true, "una por línea")}
-      {field("steps", "Pasos", true, "uno por línea")}
-      {field("output", "Qué entrega")}
-      {field("never", "Límites", true, "uno por línea")}
+      <label>Descripción<span className="hint"> (qué hace y cuándo usarla: Kibo la elige leyendo esto)</span>
+        <textarea rows={2} value={v.description} onChange={set("description")} placeholder="Cuando pida el escudo del Sevilla, le mando el enlace de la imagen." />
+      </label>
+      <label>Instrucciones<span className="hint"> (qué debe hacer Kibo, como se lo explicarías a alguien)</span>
+        <textarea rows={6} value={v.instructions} onChange={set("instructions")} />
+      </label>
+      <label className="chk"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} /><span>Puede buscar en internet</span></label>
+      <label className="chk"><input type="checkbox" checked={write} onChange={(e) => setWrite(e.target.checked)} /><span>Puede escribir en tus notas</span></label>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="row">
         <button type="button" onClick={onCancel}>Cancelar</button>
