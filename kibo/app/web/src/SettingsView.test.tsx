@@ -113,11 +113,13 @@ describe("SettingsView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Buscar actualizaciones" }));
     expect(await screen.findByText("Tienes la última versión.")).toBeTruthy();
   });
-  it("dev copy has no update button", async () => {
-    version = { installed: "0.2.0", latest: null, newer: false, dev: true, error: null };
+  it("dev copy checks for a newer release but updates with git", async () => {
+    version = { installed: "0.2.0", latest: "0.3.0", newer: true, dev: true, error: null };
     setup();
     expect(await screen.findByText("Copia de desarrollo: se actualiza con git.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Buscar actualizaciones" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Buscar actualizaciones" }));
+    expect(await screen.findByText("Hay una versión nueva: 0.3.0")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Instalar" })).toBeNull();
   });
   it("the web switch saves and stays in sync with the top bar", async () => {
     const f = setup(<TopBar />);

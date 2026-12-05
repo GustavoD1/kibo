@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config, core, memory, npu, skills, ui
+from .. import version as kibo_version
 from .. import server as model_server
 from ..planner import TOOL_DESC
 from . import chats, library, update
@@ -155,7 +156,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         if model and isinstance(model, str):  # server.json is unvalidated
             prof = next((x for x in config.PROFILES.values() if x.model == model), None)
             cur = {**cur, "label": (prof and prof.label) or model.split("/")[-1]}
-        return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
+        return {"version": kibo_version(), "free_gb": round(memory.available_gb(), 1),
                 "loaded": cur, "npu": npu.available(), "dev": _editable(), "running": runner.running()}
 
     @api.get("/models")
@@ -292,14 +293,13 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.get("/version")
     def version():
-        installed, dev = importlib.metadata.version("kibo"), _editable()
+        installed, dev = kibo_version(), _editable()
         out = {"installed": installed, "latest": None, "newer": False, "dev": dev, "error": None}
-        if not dev:
-            try:
-                out["latest"] = update.latest()
-                out["newer"] = _ver(out["latest"]) > _ver(installed)
-            except (RuntimeError, ValueError) as e:
-                out["error"] = str(e)
+        try:  # a development copy also compares: it updates with git, but should know a release is ahead
+            out["latest"] = update.latest()
+            out["newer"] = _ver(out["latest"]) > _ver(installed)
+        except (RuntimeError, ValueError) as e:
+            out["error"] = str(e)
         return out
 
     @api.post("/update")
