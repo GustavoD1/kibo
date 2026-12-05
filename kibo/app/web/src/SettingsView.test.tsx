@@ -3,10 +3,11 @@ import { useReducer } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsView from "./SettingsView";
 import TopBar from "./TopBar";
-import { initial, KiboContext, reduce } from "./store";
+import App from "./App";
+import { formatSize, initial, KiboContext, reduce } from "./store";
 
 const cfg = { model: "auto", speak: false, details: false, web: true };
-let version: object;
+let version: { installed: string; latest: string | null; newer: boolean; dev: boolean; error: string | null };
 let chats: Record<string, { id: string }[]>;
 let fail: string[];
 
@@ -18,6 +19,7 @@ function setup(extra?: React.ReactNode) {
   const f = vi.fn(async (u: string, init?: RequestInit) => {
     if (u === "/api/settings") return new Response(JSON.stringify(cfg));
     if (u === "/api/models") return new Response("[]");
+    if (u === "/api/status") return new Response(JSON.stringify({ version: "0.2.0", dev: version.dev, free_gb: 1, npu: false, loaded: null }));
     if (u === "/api/version") return new Response(JSON.stringify(version));
     if (u === "/api/update") return new Response('{"ok":true,"message":"Listo"}');
     if (u === "/api/chats-usage") return new Response(JSON.stringify({ bytes: 2_500_000, notice_due: false }));
@@ -44,6 +46,53 @@ describe("SettingsView", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Claro" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(localStorage.getItem("kibo.appearance")).toBe("light");
+  });
+  it("does not query /api/version until the button is pressed", async () => {
+    const f = setup();
+    await screen.findByText("Instalada: 0.2.0");
+    expect(f.mock.calls.some((c) => c[0] === "/api/version")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Buscar actualizaciones" }));
+    await waitFor(() => expect(f.mock.calls.filter((c) => c[0] === "/api/version").length).toBe(1));
+  });
+  it("hides Instalar after a successful install", async () => {
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Buscar actualizaciones" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Instalar" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Instalar" }).pop()!);
+    await screen.findByText("Reinicia Kibo para usar la nueva versión.");
+    expect(screen.queryByRole("button", { name: "Instalar" })).toBeNull();
+  });
+  it("formats sizes the same everywhere", () => {
+    expect(formatSize(0)).toBe("0 KB");
+    expect(formatSize(5_000)).toBe("5 KB");
+    expect(formatSize(999_999)).toBe("1000 KB");
+    expect(formatSize(3_200_000)).toBe("3,2 MB");
+  });
+  it("uses the singular for one chat", async () => {
+    chats = { chat: [{ id: "a" }], core: [] };
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Borrar todos" }));
+    expect(await screen.findByText("Se borrará tu chat. No se puede deshacer.")).toBeTruthy();
+  });
+  it("stays on Ajustes and shows the failure after Borrar todos", async () => {
+    fail = ["b"];
+    setup();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (u === "/api/status") return new Response(JSON.stringify({ version: "0.2.0", dev: false, free_gb: 1, npu: false, loaded: null }));
+      if (u === "/api/chats-usage") return new Response('{"bytes":1,"notice_due":false}');
+      if (u.startsWith("/api/chats?mode=")) return new Response(JSON.stringify(chats[u.split("=")[1]]));
+      if (init?.method === "DELETE") return u.endsWith("/b") ? new Response('{"detail":"no"}', { status: 500 }) : new Response(null, { status: 204 });
+      if (u === "/api/settings") return new Response(JSON.stringify(cfg));
+      return new Response("[]");
+    }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ajustes/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Borrar todos" }));
+    await screen.findByText(/Se borrarán/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Borrar todos" }).pop()!);
+    expect(await screen.findByText("No he podido borrar 1 chat.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Ajustes" })).toBeTruthy();
   });
   it("offers the new version and posts /update after confirming", async () => {
     const f = setup();

@@ -29,6 +29,7 @@ export type Action =
   | { type: "mode"; mode: Mode }
   | { type: "chats"; mode: Mode; chats: ChatSummary[] }
   | { type: "chat"; chat: Chat | null }
+  | { type: "clear_chat" }
   | { type: "view"; view: View }
   | { type: "turn"; id: string; chat?: string }
   | { type: "turn_clear" }
@@ -49,6 +50,7 @@ export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "mode": return { ...s, mode: a.mode, currentChat: null, view: "chat", pending: null };
     case "chats": return { ...s, chats: { ...s.chats, [a.mode]: a.chats } };
+    case "clear_chat": return { ...s, currentChat: null }; // unlike "chat", keeps the current view
     case "chat": return { ...s, currentChat: a.chat, view: "chat" };
     case "view": return { ...s, view: a.view };
     case "turn": {
@@ -75,6 +77,9 @@ export function reduce(s: State, a: Action): State {
     case "settings": return s.settings || "model" in a.settings ? { ...s, settings: { ...s.settings, ...a.settings } as Settings } : s;
   }
 }
+
+/** Chat storage size: KB without decimals under 1 MB, else MB with a comma. */
+export const formatSize = (b: number) => (b < 1e6 ? `${Math.round(b / 1e3)} KB` : `${(b / 1e6).toFixed(1).replace(".", ",")} MB`);
 
 const DAY = 86400;
 const GROUPS = ["Hoy", "Ayer", "Esta semana", "Antes"];

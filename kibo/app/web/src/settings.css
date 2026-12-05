@@ -1,6 +1,6 @@
-.settings .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; }
-.settings .seg button { border: 0; border-radius: 0; background: transparent; }
-.settings .seg button.on { background: var(--jade); color: var(--on-jade); }
+.settings .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line2); border-radius: 9px; background: var(--bg); }
+.settings .seg button { border: 0; border-radius: 7px; padding: 5px 12px; background: transparent; font-weight: 400; }
+.settings .seg button.on { background: var(--jade); color: var(--on-jade); font-weight: 600; }
 .settings .srow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 0; }
 .settings .hint { color: var(--dim); font-size: 13px; margin: 2px 0 0; }
 .settings .row2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

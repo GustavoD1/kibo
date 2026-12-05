@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "./api";
 import FolderDialog from "./FolderDialog";
 import { Icon, type IconName } from "./icons";
-import { groupChats, loadChats, useKibo, type Chat, type Mode, type View } from "./store";
+import { formatSize, groupChats, loadChats, useKibo, type Chat, type Mode, type View } from "./store";
 
 const Logo = () => (
   <svg width="22" height="22" viewBox="0 0 128 128" aria-hidden="true">
@@ -17,7 +17,6 @@ const Logo = () => (
   </svg>
 );
 
-export const mb = (bytes: number) => `${(bytes / 1e6).toFixed(1).replace(".", ",")} MB`;
 
 const NAV: [View, string, IconName][] = [["skills", "Skills", "skill"], ["plans", "Planes", "plan"], ["proposals", "Propuestas", "inbox"]];
 
@@ -68,7 +67,7 @@ export default function Sidebar() {
         <button className="nav" aria-current={state.view === "settings" ? "page" : undefined} onClick={() => dispatch({ type: "view", view: "settings" })}>
           <Icon name="gear" />Ajustes
         </button>
-        <span className="r">Chats: {mb(state.usageBytes)}</span>
+        <span className="r">Chats: {formatSize(state.usageBytes)}</span>
       </div>
     </nav>
   );
