@@ -453,3 +453,24 @@ def test_reopened_chat_has_the_whole_conversation_for_save_chat(env, monkeypatch
     runner.submit(chat.id, "guarda este chat", [])
     wait()
     assert seen == [[("a", "A" * 9000)]]
+
+
+def test_voice_streams_the_meter_and_finish_reaches_record(env, monkeypatch):
+    from kibo import voice
+    runner, events, wait = env
+    got = {}
+
+    def record(path, out=None, on_tick=None, finish=None):
+        for i in range(5):
+            on_tick(0.5, i > 2, i * 0.2)
+        runner.finish_voice()
+        got["finish"] = finish.is_set()
+        return 1.0, True
+    monkeypatch.setattr(voice, "record", record)
+    monkeypatch.setattr(voice, "transcribe", lambda p: "hola")
+    chat = mkchat()
+    runner.voice(chat.id)
+    wait()
+    levels = [e for e in events if e["type"] == "voice_level"]
+    assert got["finish"] and len(levels) >= 2 and levels[-1]["spoke"] is True
+    assert [e["text"] for e in events if e["type"] == "voice_text"] == ["hola"]
