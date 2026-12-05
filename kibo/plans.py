@@ -60,8 +60,9 @@ class PlanDraft(BaseModel):
 # ---------- understanding the request ----------
 
 PLAN_RE = re.compile(r"^\s*(?:kibo[,:]?\s+)?(?:planif[ií]ca(?:me|lo|la)?|(?:ay[uú]dame\s+a\s+)?planificar|"
-                     r"haz(?:me)?\s+un\s+plan|prepara(?:me)?\s+un\s+plan|plan[eé]a(?:me|lo)?)\b"
-                     r"(?:\s+(?:para|de|sobre|c[oó]mo))?[\s:,]*", re.I)
+                     r"(?:haz|prepara|gen[eé]ra|cr[eé]a|elabora|dise[ñn]a)(?:me)?\s+un\s+plan|plan[eé]a(?:me|lo)?|"
+                     r"(?:make|create|write)\s+(?:me\s+)?a\s+plan)\b"
+                     r"(?:\s+(?:para|de|sobre|c[oó]mo|to|for))?[\s:,]*", re.I)
 
 
 def parse(text: str) -> tuple[str, str | None] | None:
