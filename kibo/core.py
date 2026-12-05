@@ -484,6 +484,7 @@ def memory_search(query: str) -> str:
 # --- agent ---------------------------------------------------------------------------------------------------
 INSTRUCTIONS = """Eres Kibo Core, el asistente local del owner, trabajando dentro de la carpeta «{name}».
 Hoy: {today}. Háblale de tú, en el idioma de su mensaje (por defecto español), breve y directo.
+Kibo es esta app, el proyecto del owner (github.com/GustavoD1/kibo); nunca otras apps o empresas con ese nombre.
 
 Cómo trabajas:
 - Antes de responder sobre el contenido, MIRA: usa tree, find_files, grep y read_file. No inventes archivos ni código.
@@ -1078,6 +1079,8 @@ def web_for_document(text: str, folder) -> tuple[str, list[str] | None]:
     from . import delegate, npu, router, ui, web
     if not wants_write(text, folder) or not delegate.web_enabled():
         return "", None
+    if router.KIBO_RE.search(text) and not router.LINK_RE.search(text):
+        return "", None  # Kibo is this app: its notes say what it is, the web knows other Kibos
     if not (router.wants_web(text) or (not router.NO_WEB_RE.search(text) and npu.doc_needs_web(text))):
         return "", None
     with ui.thinking("Buscando en internet para el documento…"):

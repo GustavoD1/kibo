@@ -50,7 +50,8 @@ WEB_INSTRUCTIONS = """Decide whether a question can only be answered well with u
 internet. Answer WEB only when the answer depends on what is happening now or changed recently: news, recent events, \
 the latest products, models or versions, releases, current prices, weather, sports results, who currently holds a \
 job. Answer LOCAL for everything else: definitions, history, science, how-to, code, translations, recipes, ideas, \
-advice, writing, and questions about the user's own life, notes or projects.
+advice, writing, questions about the user's own life, notes or projects, and short replies in the conversation \
+(yes, no, thanks, ok, giving permission, go ahead).
 Examples:
 ¿Qué es un agujero negro? -> LOCAL
 ¿Cuál es el último modelo de Google? -> WEB
@@ -58,12 +59,17 @@ Escríbeme un email para mi jefe -> LOCAL
 What happened with Tesla this month? -> WEB
 ¿Qué tengo pendiente esta semana? -> LOCAL
 ¿Cuánto vale el oro? -> WEB
+¿Quién dirige ahora Google? -> WEB
+Tienes mi permiso -> LOCAL
+Vale, hazlo -> LOCAL
+Ok, go on -> LOCAL
 Reply with one word: WEB or LOCAL."""
 
 
 def needs_web(question: str) -> bool:
     """Does answering need today's information? Understands the sentence instead of matching words. 61/61 on
-    our Spanish/English test set (2026-12-03), ~0.3 s. False when the Apple model is not available."""
+    our Spanish/English test set (2026-12-03), ~0.3 s. False when the Apple model is not available.
+    2026-12-05: short replies and «who holds X now» added (41/44 on a new set, was 38/44)."""
     if not available():
         return False
     try:
