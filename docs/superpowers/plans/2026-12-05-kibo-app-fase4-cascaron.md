@@ -23,7 +23,7 @@
 ## Review Focus
 
 1. **App launched from Finder** (PATH is `/usr/bin:/bin`): `kibo` is still found in `~/.local/bin`. Tested in T1 (`finds_kibo_in_local_bin`).
-2. **`kibo serve` fails** (no vault, crash before the JSON line): the owner sees its last error lines in a dialog and the app quits; no blank window. Tested in T1 (`ready_line_*`), checked by hand.
+2. **`kibo serve` fails** (no vault, crash before the JSON line): the owner sees its last error lines in a sheet on the window and the app quits on OK. Tested in T1 (`ready_line_*`), checked by hand.
 3. **Quit while a turn runs:** SIGTERM, 5 s grace, then SIGKILL. Checked by hand (process gone, model server stopped).
 4. **Link in an answer** (`https://…`) opens the browser, the window stays on Kibo. Checked by hand.
 5. **Folder picker cancelled:** the dialog keeps the typed path, no error. Tested in T2.
@@ -35,6 +35,7 @@
 **Files:** create `app/package.json`, `app/icon.svg`, `app/src-tauri/{Cargo.toml,build.rs,tauri.conf.json,Info.plist,capabilities/default.json,src/main.rs,icons/*}`; modify `.gitignore`.
 
 - [ ] `main.rs`: `find_kibo()` ($KIBO_BIN → `~/.local/bin` → `/opt/homebrew/bin` → `/usr/local/bin` → PATH), `parse_ready(line)` → `(port, token)`, spawn `kibo serve` (stdout piped; stderr kept for the error dialog), window `main` on the URL, `on_navigation` sends other hosts to `open`, Option+Space shows and focuses the window, `RunEvent::Exit` → SIGTERM + wait 5 s + kill.
+- [ ] The window opens at once on a local «Arrancando Kibo…» page (`app/ui/`) and navigates to the backend; a start-up error is a sheet on it (found in testing: a message dialog with no window never shows on macOS).
 - [ ] `capabilities/default.json`: remote `http://127.0.0.1:*`, `core:default`, `dialog:allow-open`. `withGlobalTauri: true`.
 - [ ] Icon B from `app/icon.svg` with `npx tauri icon`.
 - [ ] `cargo test` for `find_kibo` and `parse_ready`.
