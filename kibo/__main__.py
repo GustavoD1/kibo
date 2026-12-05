@@ -755,6 +755,7 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
         done = edits.undo(folder.ws)
         if done:
             ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
+            ui.changes(["=" + d[1:] for d in done])  # "=": back as it was, the app's file tree drops its mark
             agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
         else:
             ui.info("No hay cambios míos que deshacer en esta carpeta.")

@@ -277,7 +277,8 @@ def answer(text: str, model: str, seconds: float, changes: list[str] | None = No
 
 
 def changes(items: list[str]) -> None:
-    """Files the owner just applied ("+", "~" or "-" before the path). Only a front end with a sink shows them."""
+    """Files the owner just applied ("+", "~" or "-" before the path; "=" when /deshacer put it back).
+    Only a front end with a sink shows them."""
     if _sink is not None:
         _sink.changes(items)
 

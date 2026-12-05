@@ -16,7 +16,7 @@ export default function FileTree({ chat, changes, refresh }: { chat: string; cha
     return () => { live = false; };
   }, [chat, refresh]);
   const mark = new Map<string, string>();
-  for (const c of changes) if (KIND[c[0]]) mark.set(c.slice(1), c[0]);
+  for (const c of changes) if (KIND[c[0]]) mark.set(c.slice(1), c[0]); else if (c[0] === "=") mark.delete(c.slice(1)); // undone
   // deleted files are gone from the listing: add them back so the mark is visible
   const all = [...new Set([...files, ...[...mark].filter(([, m]) => m === "-").map(([p]) => p)])].sort();
   const dirs: string[] = [];
