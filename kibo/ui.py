@@ -276,6 +276,12 @@ def answer(text: str, model: str, seconds: float, changes: list[str] | None = No
         console.print(Padding(Text("\n".join(trace), style="dim italic"), (0, 4)))
 
 
+def changes(items: list[str]) -> None:
+    """Files the owner just applied ("+", "~" or "-" before the path). Only a front end with a sink shows them."""
+    if _sink is not None:
+        _sink.changes(items)
+
+
 def info(msg: str) -> None:
     if _sink is not None:
         return _sink.info(msg)

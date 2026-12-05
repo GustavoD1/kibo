@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,11 @@ class FakeRunner:
     def join(self, timeout):
         pass
 
+    def running(self):
+        return self.turn
+
+    turn = None
+
 
 @pytest.fixture
 def fake():
@@ -52,6 +58,18 @@ def test_auth(client):
 def test_status(client):
     r = client.get("/api/status", headers=H)
     assert r.status_code == 200 and r.json()["version"]
+
+
+def test_status_reports_running_turn(client, fake):
+    assert client.get("/api/status", headers=H).json()["running"] is None
+    fake.turn = {"id": "t1", "chat": "c1"}
+    assert client.get("/api/status", headers=H).json()["running"] == {"id": "t1", "chat": "c1"}
+
+
+def test_models(client):
+    m = client.get("/api/models", headers=H).json()
+    assert m[0] == {"key": "auto", "label": "Auto"}
+    assert {x["key"] for x in m} == set(api.ui.MODELS)
 
 
 def test_bad_folder(client):
@@ -94,7 +112,8 @@ def test_add_skill(client):
         r = client.post("/api/skills", headers=H, json=d)
         assert r.status_code == 200, r.text
         assert path.exists()
-        assert any(s["name"] == "preparar-examen" for s in client.get("/api/skills", headers=H).json()["mine"])
+        assert any(s["name"] == "preparar-examen" and s["summary"] == "Prepara un examen."
+                   for s in client.get("/api/skills", headers=H).json()["mine"])
         assert client.post("/api/skills", headers=H, json=d).status_code == 400
     finally:
         path.unlink(missing_ok=True)
@@ -109,7 +128,7 @@ def test_events_fanout():
     app = api.create_app(T)  # real Runner, only its emit is used
     with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}") as ws:
         app.state.emit({"type": "info", "turn": "t1"})
-        assert ws.receive_json() == {"type": "info", "turn": "t1"}
+        assert ws.receive_json() == {"type": "info", "turn": "t1", "seq": 1}
 
 
 def test_upload_too_big(client, monkeypatch):
@@ -117,6 +136,17 @@ def test_upload_too_big(client, monkeypatch):
     c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
     assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 11).status_code == 413
     assert client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"x" * 5).json() == {"name": "a.txt"}
+
+
+def test_get_chat_file(client):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    client.put(f"/api/chats/{c['id']}/files/a.txt", headers=H, content=b"hola")
+    assert client.get(f"/api/chats/{c['id']}/files/a.txt", headers=H).content == b"hola"
+    assert client.get(f"/api/chats/{c['id']}/files/nada.txt", headers=H).status_code == 404
+    assert client.get(f"/api/chats/{c['id']}/files/..%2Fa.txt", headers=H).status_code == 404
+    with pytest.raises(KeyError):  # the HTTP client normalizes a bare ".." away
+        api.chats.file_path(c["id"], "..")
+    assert client.get(f"/api/chats/{c['id']}/files/a.txt").status_code == 401
 
 
 def test_core_needs_folder(client):
@@ -166,3 +196,172 @@ def test_shutdown_stops_the_model_server_only_when_idle(fake, monkeypatch, tmp_p
     finally:
         held.close()
     assert calls == ([] if busy else [True])
+
+
+def _core_chat(client, root):
+    from kibo.app import chats
+    c = chats.new("core", str(root))
+    chats.save(c)
+    return c
+
+
+def test_tree_lists_core_folder(client, django):
+    c = _core_chat(client, django.folder.ws.root)
+    r = client.get(f"/api/chats/{c.id}/tree", headers=H).json()
+    assert r["root"] == str(django.folder.ws.root) and any(f.endswith(".docx") for f in r["files"])
+    assert not any(f.endswith(".env") for f in r["files"])
+
+
+def test_tree_refuses_chat_mode(client):
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    assert client.get(f"/api/chats/{c['id']}/tree", headers=H).status_code == 400
+
+
+def test_feedback_uses_that_chat_message(client, monkeypatch):
+    from kibo import __main__ as main
+    from kibo.app import chats
+    from vaultlib import today_str
+    log = main.VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"ts": "T1", "kind": "action", "request": "primera pregunta"},
+            {"ts": "T2", "kind": "action", "request": "segunda pregunta"}]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    c = chats.new("chat")
+    c.messages = [{"role": "user", "text": "primera pregunta", "files": [], "meta": {}},
+                  {"role": "kibo", "text": "r1", "files": [], "meta": {}},
+                  {"role": "user", "text": "segunda pregunta", "files": [], "meta": {}},
+                  {"role": "kibo", "text": "r2", "files": [], "meta": {}}]
+    chats.save(c)
+    seen = []
+    monkeypatch.setattr(main.subprocess, "run", lambda args, **k: seen.append(args))
+    try:
+        r = client.post(f"/api/chats/{c.id}/feedback", headers=H, json={"sentiment": "mal", "text": "x", "index": 1})
+        assert r.json()["ok"] and seen[0][seen[0].index("--ref") + 1] == "T1"
+        assert client.post(f"/api/chats/{c.id}/feedback", headers=H,
+                           json={"sentiment": "mal", "text": "x", "index": 0}).status_code == 400
+        assert client.post(f"/api/chats/{c.id}/feedback", headers=H,
+                           json={"sentiment": "mal", "text": "x", "index": 9}).status_code == 400
+    finally:
+        log.unlink()
+
+
+def test_ws_replays_since():
+    app = api.create_app(T)
+    with TestClient(app) as c:
+        for n in range(3):
+            app.state.emit({"type": "info", "n": n})
+        with c.websocket_connect(f"/api/events?t={T}&since=1") as ws:
+            assert [ws.receive_json()["seq"] for _ in range(2)] == [2, 3]
+
+
+def test_tree_of_removed_folder_is_400(client, tmp_path):
+    import shutil
+    root = tmp_path / "gone"
+    root.mkdir()
+    c = _core_chat(client, root)
+    shutil.rmtree(root)
+    assert client.get(f"/api/chats/{c.id}/tree", headers=H).status_code == 400
+    assert client.get("/api/status", headers=H).status_code == 200
+
+
+def test_ws_bad_since_still_live():
+    app = api.create_app(T)
+    with TestClient(app) as c, c.websocket_connect(f"/api/events?t={T}&since=abc") as ws:
+        app.state.emit({"type": "info"})
+        assert ws.receive_json()["seq"] == 1
+
+
+def test_status_loaded_label(client, monkeypatch):
+    p = next(iter(api.config.PROFILES.values()))
+    monkeypatch.setattr(api.model_server, "current", lambda: {"model": p.model})
+    assert client.get("/api/status", headers=H).json()["loaded"]["label"] == (p.label or p.model.split("/")[-1])
+    monkeypatch.setattr(api.model_server, "current", lambda: {"model": "org/Some-Model-4bit"})
+    assert client.get("/api/status", headers=H).json()["loaded"]["label"] == "Some-Model-4bit"
+    monkeypatch.setattr(api.model_server, "current", lambda: None)
+    assert client.get("/api/status", headers=H).json()["loaded"] is None
+    for bad in ({"pid": 1}, {"pid": 1, "model": None}, {"pid": 1, "model": 3}, {"pid": 1, "model": ""}):
+        monkeypatch.setattr(api.model_server, "current", lambda bad=bad: bad)
+        r = client.get("/api/status", headers=H)
+        assert r.status_code == 200 and r.json()["loaded"] == bad
+
+
+def test_tools_listed(client):
+    r = client.get("/api/tools", headers=H)
+    assert r.status_code == 200
+    assert {"name": "search", "desc": "buscar palabras exactas en el vault"} in r.json()
+
+
+def test_proposed_skill_carries_file_and_draft():
+    d = {"name": "zz-candidata", "title": "Candidata", "summary": "x", "trigger": "t", "keywords": ["frase uno", "frase dos"],
+         "tools": ["search"], "weight": "routine", "inputs": [], "steps": ["a", "b"], "output": "o", "never": ["n"]}
+    p = VAULT / "propuestas" / "zz-test-skills-candidatas.md"
+    p.write_text("---\nstatus: pending\n---\n# C\n" + "<!-- kibo-skill-json:" + json.dumps(d) + " -->\n")
+    try:
+        e = next(x for x in library.list_skills()["proposed"] if x["name"] == "zz-candidata")
+        assert e["file"] == "propuestas/zz-test-skills-candidatas.md" and e["draft"]["steps"] == ["a", "b"]
+    finally:
+        p.unlink()
+
+
+def _cand(name, kws):
+    return {"name": name, "title": name.title(), "summary": "x", "trigger": "t", "keywords": kws, "tools": ["search"],
+            "weight": "routine", "inputs": [], "steps": ["a", "b"], "output": "o", "never": ["n"]}
+
+
+@pytest.fixture
+def cands():
+    p = VAULT / "propuestas" / "zz-c-skills-candidatas.md"
+    a, b = _cand("zz-uno", ["preparar examen", "estudiar para"]), _cand("zz-dos", ["organizar viaje", "planear vacaciones"])
+    p.write_text("---\ntype: proposal\nstatus: pending\napproved:\n---\n# C\n" + "".join(
+        f"\n## {i}. x\n<!-- kibo-skill-json:{json.dumps(d)} -->\n" for i, d in enumerate([a, b], 1)))
+    yield p
+    for f in [p, VAULT / "sistema" / "skills" / "zz-uno.md", VAULT / "sistema" / "skills" / "zz-dos.md"]:
+        f.unlink(missing_ok=True)
+
+
+def _decide(client, name, decision, file="propuestas/zz-c-skills-candidatas.md"):
+    return client.post("/api/skills/candidates/decide", headers=H, json={"file": file, "name": name, "decision": decision})
+
+
+def _names(client):
+    return [s["name"] for s in client.get("/api/skills", headers=H).json()["proposed"]]
+
+
+def test_discard_one_candidate_keeps_sibling_and_file_pending(client, cands):
+    assert _decide(client, "zz-uno", "discard").status_code == 200
+    assert _names(client) == ["zz-dos"]
+    text = cands.read_text()
+    assert "status: pending" in text and "- zz-uno: descartada (" in text and "## Decision" in text
+
+
+def test_installing_last_candidate_applies_file(client, cands):
+    _decide(client, "zz-uno", "discard")
+    assert _decide(client, "zz-dos", "install").status_code == 200
+    text = cands.read_text()
+    assert "status: applied" in text and "approved: 20" in text and "- zz-dos: instalada (" in text
+    assert (VAULT / "sistema" / "skills" / "zz-dos.md").exists()
+
+
+def test_discarding_all_rejects_file(client, cands):
+    _decide(client, "zz-uno", "discard")
+    _decide(client, "zz-dos", "discard")
+    assert "status: rejected" in cands.read_text()
+
+
+def test_candidate_decide_errors(client, cands):
+    assert _decide(client, "nope", "discard").status_code == 400
+    assert _decide(client, "zz-uno", "maybe").status_code == 400
+    assert _decide(client, "zz-uno", "discard", "propuestas/../kibo.toml").status_code == 400
+    assert _decide(client, "zz-uno", "discard", "../kibo.toml").status_code == 400
+    _decide(client, "zz-uno", "discard")
+    assert _decide(client, "zz-uno", "discard").status_code == 400
+
+
+def test_proposal_has_body():
+    p = VAULT / "propuestas" / "zz-body.md"
+    p.write_text("---\nstatus: pending\n---\n# T\n\nTexto largo " + "x" * 5000)
+    try:
+        e = next(x for x in library.list_proposals() if x["file"] == "propuestas/zz-body.md")
+        assert e["body"].startswith("# T") and 3900 < len(e["body"]) <= 4000
+    finally:
+        p.unlink()

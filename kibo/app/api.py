@@ -5,7 +5,12 @@ from __future__ import annotations
 import asyncio
 import importlib.metadata
 import json
+import re
 import secrets
+import shutil
+import subprocess
+import threading
+from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -15,9 +20,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import core, memory, npu, skills
+from .. import config, core, memory, npu, skills, ui
 from .. import server as model_server
-from . import chats, library
+from ..planner import TOOL_DESC
+from . import chats, library, update
 from .runner import Busy, Runner
 
 WEB = Path(__file__).parent / "web"
@@ -37,12 +43,18 @@ class Message(BaseModel):
 class Feedback(BaseModel):
     sentiment: str
     text: str = ""
+    index: int | None = None  # position of the Kibo message in chat.messages
 
 
 class Settings(BaseModel):
     model: str | None = None
     speak: bool | None = None
     details: bool | None = None
+    web: bool | None = None
+
+
+class Upgrade(BaseModel):
+    version: str
 
 
 class Answer(BaseModel):
@@ -60,6 +72,13 @@ class Decide(BaseModel):
     note: str = ""
 
 
+class CandidateDecide(BaseModel):
+    file: str
+    name: str
+    decision: str
+    note: str = ""
+
+
 def _editable() -> bool:
     """True when kibo is installed in editable mode: pip/uv write direct_url.json with dir_info.editable."""
     try:
@@ -67,6 +86,10 @@ def _editable() -> bool:
         return bool(raw and json.loads(raw).get("dir_info", {}).get("editable"))
     except importlib.metadata.PackageNotFoundError:
         return False
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
 
 
 def create_app(token: str, runner: Runner | None = None) -> FastAPI:
@@ -84,10 +107,18 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         finally:
             model_server.stop_mine_if_idle()  # the terminal may be using the server we started
 
+    recent: deque = deque(maxlen=500)  # replay buffer for clients that reconnect
+    seq = [0]
+    lock = threading.Lock()
+
     def emit(ev: dict) -> None:  # called from the runner's worker thread
-        if loop_box:
-            for q in list(queues):
-                loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
+        with lock:
+            seq[0] += 1
+            ev = {**ev, "seq": seq[0]}
+            recent.append(ev)
+            if loop_box:
+                for q in list(queues):
+                    loop_box[0].call_soon_threadsafe(q.put_nowait, ev)
 
     app = FastAPI(title="Kibo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.emit = emit
@@ -115,8 +146,16 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/status")
     def status():
         cur = model_server.current()
+        model = cur and cur.get("model")
+        if model and isinstance(model, str):  # server.json is unvalidated
+            prof = next((x for x in config.PROFILES.values() if x.model == model), None)
+            cur = {**cur, "label": (prof and prof.label) or model.split("/")[-1]}
         return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
-                "loaded": cur, "npu": npu.available(), "dev": _editable()}
+                "loaded": cur, "npu": npu.available(), "dev": _editable(), "running": runner.running()}
+
+    @api.get("/models")
+    def models():
+        return [{"key": k, "label": v[0]} for k, v in ui.MODELS.items()]
 
     @api.get("/commands")
     def commands(folder: int = 0):
@@ -175,6 +214,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
                 raise too_big
         return {"name": await run_in_threadpool(chats.add_file, chat_id, name, bytes(data))}
 
+    @api.get("/chats/{chat_id}/files/{name}")
+    def get_file(chat_id: str, name: str):
+        return FileResponse(chats.file_path(chat_id, name))
+
     @api.post("/chats/{chat_id}/messages")
     def message(chat_id: str, b: Message):
         return {"turn": runner.submit(chat_id, b.text, b.files)}
@@ -187,8 +230,25 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         positive = b.sentiment in ("bien", "positive")
         if not b.text.strip():  # feedback() records nothing without text
             raise ValueError("Dime qué te ha gustado" if positive else "Dime qué cambiar")
-        ok, msg = record_feedback(b.text, "positive" if positive else "negative")
+        request = None
+        if b.index is not None:
+            msgs = chats.load(chat_id).messages
+            if not (0 < b.index < len(msgs) and msgs[b.index]["role"] == "kibo" and msgs[b.index - 1]["role"] == "user"):
+                raise ValueError("Ese mensaje no es una respuesta de Kibo")
+            request = msgs[b.index - 1]["text"]
+        ok, msg = record_feedback(b.text, "positive" if positive else "negative", request)
         return {"ok": ok, "message": msg}
+
+    @api.get("/chats/{chat_id}/tree")
+    def tree(chat_id: str):
+        c = chats.load(chat_id)
+        if c.mode != "core" or not c.folder:
+            raise ValueError("Solo los chats Core tienen carpeta")
+        try:
+            ws = core.open_folder(c.folder)
+        except SystemExit as e:  # open_folder reports bad folders by exiting
+            raise HTTPException(400, str(e).strip()) from None
+        return {"root": str(ws.root), "files": [ws.rel(p) for p in ws.walk(ws.root, 2000)]}
 
     @api.post("/stop")
     def stop():
@@ -205,7 +265,40 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/settings")
     def settings(b: Settings):
-        return runner.settings(b.model, b.speak, b.details)
+        out = runner.settings(b.model, b.speak, b.details)
+        if b.web is not None:
+            update.write_web(b.web, config.SETTINGS_FILE)
+            config.WEB_ANSWERS = b.web  # delegate.web_enabled() reads it at call time
+        return {**out, "web": config.WEB_ANSWERS}
+
+    @api.get("/settings")
+    def get_settings():
+        return {"model": ui.settings["model"], "speak": bool(ui.settings["speak"]),
+                "details": bool(ui.settings["details"]), "web": bool(config.WEB_ANSWERS)}
+
+    @api.get("/version")
+    def version():
+        installed, dev = importlib.metadata.version("kibo"), _editable()
+        out = {"installed": installed, "latest": None, "newer": False, "dev": dev, "error": None}
+        if not dev:
+            try:
+                out["latest"] = update.latest()
+                out["newer"] = _ver(out["latest"]) > _ver(installed)
+            except (RuntimeError, ValueError) as e:
+                out["error"] = str(e)
+        return out
+
+    @api.post("/update")
+    def upgrade(b: Upgrade):
+        if _editable() or not re.fullmatch(r"\d+\.\d+\.\d+", b.version):
+            raise HTTPException(400, "versión no válida o instalación de desarrollo")
+        cmd = [shutil.which("uv") or "uv", "tool", "install", "--python", "3.13", "--force",
+               f"git+https://github.com/GustavoD1/kibo@v{b.version}"]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return {"ok": False, "message": str(e)}
+        return {"ok": r.returncode == 0, "message": (r.stdout + r.stderr).strip()[-500:]}
 
     @api.get("/skills")
     def get_skills():
@@ -214,6 +307,15 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/skills")
     def add_skill(draft: dict):
         return {"file": library.add_skill(draft)}
+
+    @api.get("/tools")
+    def tools():
+        return [{"name": n, "desc": d} for n, d in TOOL_DESC.items()]
+
+    @api.post("/skills/candidates/decide")
+    def decide_candidate(b: CandidateDecide):
+        library.decide_candidate(b.file, b.name, b.decision, b.note)
+        return {"ok": True}
 
     @api.get("/plans")
     def plans():
@@ -239,7 +341,12 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
             return
         await ws.accept()
         q: asyncio.Queue = asyncio.Queue()
-        queues.add(q)
+        since = int(v) if (v := ws.query_params.get("since", "")).isdigit() else 0
+        with lock:  # replay and live registration are atomic: no gap, no duplicate
+            for ev in recent:
+                if ev["seq"] > since:
+                    q.put_nowait(ev)
+            queues.add(q)
         recv = asyncio.ensure_future(ws.receive())
         get = None
         try:
