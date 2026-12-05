@@ -24,7 +24,7 @@
 .chip select { appearance: none; border: 0; background: none; padding: 0 2px; }
 .chip select:focus-visible { outline-offset: 4px; }
 .chip .icon { width: 14px; height: 14px; }
-.chip.j { color: var(--jade); border-color: var(--jade-ink); padding-right: 10px; }
+.chip.j { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--jade); border-color: var(--jade-ink); padding-right: 10px; }
 .sp { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .speak { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--dim); border-radius: 7px; padding: 4px 6px; }
 .speak[aria-pressed="true"] { color: var(--jade); }

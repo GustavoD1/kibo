@@ -46,3 +46,12 @@ describe("reduce", () => {
     expect(s.turn.chat).toBe("c1");
   });
 });
+
+describe("pending sent message", () => {
+  it("is set by sent and cleared by turn_clear", () => {
+    let s = reduce(initial, { type: "sent", chat: "c", text: "hola", files: ["a"] });
+    expect(s.pending).toEqual({ chat: "c", text: "hola", files: ["a"] });
+    s = reduce(s, { type: "turn_clear" });
+    expect(s.pending).toBeNull();
+  });
+});

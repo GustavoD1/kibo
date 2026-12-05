@@ -29,7 +29,7 @@ export default function TopBar() {
         </select>
         <Icon name="chev" />
       </label>
-      {loaded && <span className="chip j">● {loaded.model} cargado</span>}
+      {loaded && <span className="chip j" title={loaded.model}>● {models.find((m) => m.key === loaded.model)?.label ?? loaded.model.split("/").pop()} cargado</span>}
       {free_gb !== null && <span>{free_gb.toFixed(1).replace(".", ",")} GB libres</span>}
       <div className="sp">
         <button className="speak" aria-pressed={cfg?.speak ?? false} onClick={() => save({ speak: !cfg?.speak })}>

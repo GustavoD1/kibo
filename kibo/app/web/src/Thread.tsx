@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import LiveTurn from "./LiveTurn";
 import Message from "./Message";
-import { useKibo, type Chat } from "./store";
+import { loadChats, useKibo, type Chat } from "./store";
 import "./thread.css";
 
 export default function Thread() {
@@ -22,6 +22,7 @@ export default function Thread() {
     if (was.current && !state.turn.running && id) {
       api<Chat>(`/api/chats/${id}`)
         .then((c) => { if (cur.current === id) dispatch({ type: "chat", chat: c }); dispatch({ type: "turn_clear" }); })
+        .then(() => { loadChats(dispatch, state.mode).catch(() => {}); api<{ bytes: number }>("/api/chats-usage").then((u) => dispatch({ type: "usage", bytes: u.bytes })).catch(() => {}); })
         .catch(() => {});
     }
     was.current = state.turn.running;
@@ -39,6 +40,7 @@ export default function Thread() {
           </div>
         )}
         {chat.messages.map((m, i) => <Message key={i} msg={m} chatId={chat.id} index={i} />)}
+        {state.pending?.chat === chat.id && <Message msg={{ role: "user", text: state.pending.text, files: state.pending.files }} chatId={chat.id} index={-1} />}
         <LiveTurn chatId={chat.id} />
       </div>
     </div>
