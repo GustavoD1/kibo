@@ -8,6 +8,7 @@ import SettingsView from "./SettingsView";
 import SkillsView from "./SkillsView";
 import { KiboProvider, useKibo, type View } from "./store";
 import TopBar from "./TopBar";
+import UpdateBanner from "./UpdateBanner";
 import "./layout.css";
 
 const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { skills: SkillsView, plans: PlansView, proposals: ProposalsView, settings: SettingsView };
@@ -35,6 +36,7 @@ export default function App() {
         <Sidebar />
         <div className="main">
           <Restarted />
+          <UpdateBanner />
           <TopBar />
           <Main />
         </div>
