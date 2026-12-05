@@ -1,26 +1,20 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import { postMessage, useKibo } from "./store";
+import { postMessage, saveSettings, useKibo, type Settings } from "./store";
 
 type Model = { key: string; label: string };
-type Settings = { model: string; speak: boolean; details: boolean; web: boolean };
 
 export default function TopBar() {
   const { state, dispatch } = useKibo();
   const [undoErr, setUndoErr] = useState("");
   const [undoing, setUndoing] = useState(false);
   const [models, setModels] = useState<Model[]>([]);
-  const [cfg, setCfg] = useState<Settings | null>(null);
+  const cfg = state.settings;
   useEffect(() => {
     api<Model[]>("/api/models").then(setModels).catch(() => {});
-    api<Settings>("/api/settings").then(setCfg).catch(() => {});
   }, []);
-  const save = (patch: Partial<Settings>) => {
-    if (!cfg) return;
-    setCfg({ ...cfg, ...patch });
-    api("/api/settings", { method: "POST", body: JSON.stringify(patch) }).catch(() => setCfg(cfg));
-  };
+  const save = (patch: Partial<Settings>) => { saveSettings(dispatch, cfg, patch); };
   const chat = state.mode === "core" ? state.currentChat : null;
   const undo = () => {
     if (undoing) return;

@@ -28,7 +28,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const d = body?.detail;
     throw new ApiError(res.status, typeof d === "string" ? d : res.statusText || `Error ${res.status}`);
   }
-  return res.json() as Promise<T>;
+  return (res.status === 204 ? undefined : res.json()) as Promise<T>; // 204 (DELETE) has no body
 }
 
 /** Authenticated binary GET (e.g. photo thumbnails): the token stays in the header, never in a URL or the DOM. */
