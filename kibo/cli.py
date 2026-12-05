@@ -114,8 +114,9 @@ def init(args: list[str]) -> int:
 
 
 def tool(args: list[str]) -> int:
-    if not args or not (TOOLS / f"{args[0]}.py").exists():
-        names = sorted(p.stem for p in TOOLS.glob("*.py") if p.stem not in ("vaultlib", "vaultpath", "vault_guard"))
+    if not args or args[0].startswith("_") or not (TOOLS / f"{args[0]}.py").exists():
+        names = sorted(p.stem for p in TOOLS.glob("*.py")
+                       if not p.stem.startswith("_") and p.stem not in ("vaultlib", "vaultpath", "vault_guard"))
         _say("Uso: kibo tool <" + "|".join(names) + "> [args…]")
         return 2
     return subprocess.run([sys.executable, str(TOOLS / f"{args[0]}.py"), *args[1:]]).returncode
