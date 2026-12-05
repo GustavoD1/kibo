@@ -182,7 +182,6 @@ export default function Composer({ children }: { children: ReactNode }) {
             ? <button className="cbtn send" aria-label="Parar" onClick={stop}><Icon name="stop" /></button>
             : <button className="cbtn send" aria-label="Enviar" disabled={blocked} onClick={send}><Icon name="up" /></button>}
         </div>
-        {blocked && <div className="dim">Elige una carpeta para empezar</div>}
       </div>
     </div>
   );
