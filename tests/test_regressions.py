@@ -41,7 +41,8 @@ def test_the_apple_model_decides_the_rest(monkeypatch):
     seen = []
     monkeypatch.setattr(npu, "available", lambda: True)
     monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: (seen.append(q), "WEB")[1])
-    assert router.wants_web("¿Quién es el entrenador del Barça?")
+    router.wants_web.cache_clear()
+    assert router.wants_web("¿Cómo va el Barça en la liga?")       # «quién es el entrenador» is now a rule
     assert seen and "Barça" in seen[0]
 
 
@@ -616,3 +617,26 @@ def test_one_common_word_with_a_file_name_is_not_enough(monkeypatch, tmp_path):
     monkeypatch.setattr(core, "_npu_says_folder", lambda t, f: "")
     assert not core.about_folder("Una recomendacion de un juego indie, en una linea", s)
     assert core.about_folder("explícame la recomendacion de peliculas", s)        # two words: still the folder
+
+
+@pytest.mark.parametrize("q", ["Te doy permiso", "Sí, hazlo", "vale", "gracias", "Yes please, go ahead", "no, déjalo",
+                               "Generame un plan para publicitar la app Kibo",     # 2026-12-05: found another «Kibo»
+                               "¿qué novedades tiene Kibo hoy?", "busca en internet qué es Kibo"])
+def test_replies_and_kibo_never_search(monkeypatch, q):
+    from kibo import npu
+    router.wants_web.cache_clear()
+    monkeypatch.setattr(npu, "needs_web", lambda t: True)    # 2026-12-05: Apple said WEB for «Te doy permiso»
+    assert router.wants_web(q) == ""
+
+
+def test_who_holds_an_office_searches():
+    router.wants_web.cache_clear()
+    assert router.wants_web("¿Quién es el presidente del Gobierno de España?")
+    assert router.wants_web("who is the current CEO of Twitter")
+
+
+def test_a_document_about_kibo_does_not_search(monkeypatch):
+    from kibo import delegate, npu
+    monkeypatch.setattr(delegate, "web_enabled", lambda: True)
+    monkeypatch.setattr(npu, "doc_needs_web", lambda t: True)
+    assert core.web_for_document("Créame un Word con las novedades de Kibo", None) == ("", None)
