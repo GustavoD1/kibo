@@ -2,9 +2,13 @@ name: Release
 
 # Push a tag vMAJOR.MINOR.PATCH matching the version in pyproject.toml and app/src-tauri/tauri.conf.json (e.g. v0.3.0)
 # to publish a GitHub Release: the Python package, Kibo.app's .dmg and the shell updater's files.
+# A pull request that touches the app or this file runs the same build as a rehearsal: it uploads the files as a
+# workflow artifact and publishes nothing.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths: ["app/**", ".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -20,13 +24,16 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Tag is vX.Y.Z and matches the package and shell versions
+      - name: Versions match (and the tag, when there is one)
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
           version="v$(uv version --short)"
-          [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != pyproject $version"; exit 1; }
           shell="v$(jq -r .version app/src-tauri/tauri.conf.json)"
-          [ "$shell" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != tauri.conf.json $shell"; exit 1; }
+          [ "$shell" = "$version" ] || { echo "tauri.conf.json $shell != pyproject $version"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
+            [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != pyproject $version"; exit 1; }
+          fi
+          echo "TAG=$version" >> "$GITHUB_ENV"
       - run: uv sync --locked
       - run: uv run pytest -q
       - run: uv build
@@ -37,17 +44,27 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           npm ci
-          npx tauri build --ci --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          npm run build -- --config '{"bundle":{"createUpdaterArtifacts":true}}'
       - name: Collect the shell's files and write latest.json for the updater
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           out=app/src-tauri/target/release/bundle
           mkdir shell
           cp "$out/dmg/Kibo_${v}_aarch64.dmg" "$out/macos/Kibo.app.tar.gz" "$out/macos/Kibo.app.tar.gz.sig" shell/
           jq -n --arg v "$v" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --rawfile sig shell/Kibo.app.tar.gz.sig \
-            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Kibo.app.tar.gz" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/Kibo.app.tar.gz" \
             '{version: $v, pub_date: $date, platforms: {"darwin-aarch64": {signature: ($sig | rtrimstr("\n")), url: $url}}}' > shell/latest.json
+          hdiutil imageinfo "shell/Kibo_${v}_aarch64.dmg" > /dev/null
+      - name: Keep the files of a rehearsal
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: kibo-app-${{ env.TAG }}
+          path: |
+            shell/
+            dist/
       - name: Publish the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* shell/* --generate-notes --verify-tag

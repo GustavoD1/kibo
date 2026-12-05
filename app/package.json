@@ -2,7 +2,8 @@
   "name": "kibo-app-shell",
   "private": true,
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build": "CI=true tauri build --ci"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"
