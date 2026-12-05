@@ -3,14 +3,14 @@
   --bg: #232836; --side: #1c202b; --surface: #2b3140; --bubble: #3b4252;
   --line: #2c3241; --line2: #3a4153;
   --txt: #e7e9ef; --soft: #c9cdd8; --dim: #8f98ac;
-  --jade: #4fd1a5; --jade-ink: #2f6b58; --on-jade: #10201a; --red: #e5484d;
+  --jade: #4fd1a5; --jade-ink: #2f6b58; --on-jade: #10201a; --red: #e5484d; --red-text: #ff8a8f;
 }
 [data-theme="light"] {
   color-scheme: light;
   --bg: #f4f6f2; --side: #e7ebe4; --surface: #ffffff; --bubble: #ffffff;
   --line: #d6ddd2; --line2: #cfd6cb;
   --txt: #1f2430; --soft: #2e3442; --dim: #5f6775;
-  --jade: #17795a; --jade-ink: #9cc9b6; --on-jade: #ffffff; --red: #c8373c;
+  --jade: #17795a; --jade-ink: #9cc9b6; --on-jade: #ffffff; --red: #c8373c; --red-text: #c8373c;
 }
 
 * { box-sizing: border-box; }
