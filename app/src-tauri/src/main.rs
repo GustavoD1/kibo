@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -28,20 +28,161 @@ fn usual_dirs(home: &Path) -> Vec<PathBuf> {
     vec![home.join(".local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()]
 }
 
-/// `kibo` from $KIBO_BIN, then the usual install folders, then PATH.
-fn find_kibo(env_bin: Option<String>, home: &Path, path: &str) -> Option<PathBuf> {
+/// A command (`kibo`, `uv`) from its env override, then the usual install folders, then PATH.
+fn find_bin(name: &str, env_bin: Option<String>, home: &Path, path: &str) -> Option<PathBuf> {
     env_bin.map(PathBuf::from).into_iter()
-        .chain(usual_dirs(home).into_iter().map(|d| d.join("kibo")))
-        .chain(std::env::split_paths(path).map(|d| d.join("kibo")))
+        .chain(usual_dirs(home).into_iter().map(|d| d.join(name)))
+        .chain(std::env::split_paths(path).map(|d| d.join(name)))
         .find(|p| p.is_file())
 }
 
-/// The one JSON line `kibo serve` prints first: {"port": …, "token": …, …}.
-fn parse_ready(line: &str) -> Option<(u16, String)> {
+fn find_kibo(home: &Path) -> Option<PathBuf> {
+    find_bin("kibo", std::env::var("KIBO_BIN").ok(), home, &std::env::var("PATH").unwrap_or_default())
+}
+
+/// PATH for the commands the app runs: the usual folders first (Finder gives /usr/bin:/bin only).
+fn full_path(home: &Path) -> Result<std::ffi::OsString, String> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    std::env::join_paths(usual_dirs(home).into_iter().chain(std::env::split_paths(&path))).map_err(|e| e.to_string())
+}
+
+/// The one JSON line `kibo serve` prints first: {"port": …, "token": …, "version": …}.
+fn parse_ready(line: &str) -> Option<(u16, String, String)> {
     let v: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
     let port = u16::try_from(v["port"].as_u64()?).ok()?;
     let token = v["token"].as_str().filter(|t| !t.is_empty())?.to_string();
-    Some((port, token))
+    Some((port, token, v["version"].as_str().unwrap_or_default().to_string()))
+}
+
+/// `vault = "…"` from ~/.config/kibo/config.toml, the line `kibo init` writes (kibo/vaulttools/vaultpath.py).
+fn vault_from_config(text: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "vault").then(|| v.trim().trim_matches('"').to_string())
+    })
+}
+
+/// `uv tool` writes `editable = …` in the receipt of an editable install: a development Core, never compared.
+fn is_editable(receipt: &str) -> bool {
+    receipt.contains("editable")
+}
+
+/// Calls `f` with every non-empty line of `r`, split on \n and on \r (download progress redraws one line with \r).
+fn pump(r: impl Read, mut f: impl FnMut(String)) {
+    let mut line = Vec::new();
+    for b in BufReader::new(r).bytes().map_while(Result::ok) {
+        if b == b'\n' || b == b'\r' {
+            if !line.is_empty() {
+                f(String::from_utf8_lossy(&line).into_owned());
+                line.clear();
+            }
+        } else {
+            line.push(b);
+        }
+    }
+    if !line.is_empty() {
+        f(String::from_utf8_lossy(&line).into_owned());
+    }
+}
+
+/// Kibo Core of this exact version: the wheel of its release (uv needs no `git` for it, unlike git+https URLs).
+/// $KIBO_INSTALL_FROM replaces it, to test the first launch with a local build.
+fn core_spec(version: &str) -> String {
+    std::env::var("KIBO_INSTALL_FROM").unwrap_or_else(|_| {
+        format!("https://github.com/GustavoD1/kibo/releases/download/v{version}/kibo-{version}-py3-none-any.whl")
+    })
+}
+
+/// The command behind each first-launch step.
+fn step_command(step: &str, arg: Option<String>, home: &Path, version: &str) -> Result<Command, String> {
+    let need = |name: &str| {
+        let env = if name == "kibo" { std::env::var("KIBO_BIN").ok() } else { None };
+        find_bin(name, env, home, &std::env::var("PATH").unwrap_or_default())
+            .ok_or(format!("No encuentro el comando {name}."))
+    };
+    let cmd = |bin: PathBuf, args: &[&str]| {
+        let mut c = Command::new(bin);
+        c.args(args);
+        c
+    };
+    Ok(match step {
+        "uv" => cmd("/bin/sh".into(), &["-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"]),
+        "kibo" => cmd(need("uv")?, &["tool", "install", "--python", "3.13", "--force", &core_spec(version)]),
+        "vault" => cmd(need("kibo")?, &["init", &arg.ok_or("Falta la carpeta del vault.")?]),
+        "models" => cmd(need("kibo")?, &["setup", "--descargar"]),
+        "test" => cmd(need("kibo")?, &["tool", "status"]),
+        _ => return Err(format!("Paso desconocido: {step}")),
+    })
+}
+
+/// What the start-up page needs to decide between the welcome steps and a plain start.
+#[tauri::command]
+fn setup_state(app: AppHandle) -> serde_json::Value {
+    let home = home();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+    // shortcut: ignores $XDG_CONFIG_HOME, $KIBO_VAULT and $UV_TOOL_DIR (a Finder-launched app has none of them).
+    let vault = vault_from_config(&read(home.join(".config/kibo/config.toml"))).filter(|v| Path::new(v).is_dir());
+    serde_json::json!({
+        "app_version": app.package_info().version.to_string(),
+        "home": home.display().to_string(),
+        "uv": find_bin("uv", None, &home, &path).is_some(),
+        "kibo": find_kibo(&home).is_some(),
+        "vault": vault,
+        "editable": is_editable(&read(home.join(".local/share/uv/tools/kibo/uv-receipt.toml"))),
+    })
+}
+
+/// Runs one first-launch step; each output line goes to the page as a `setup-line` event. Returns the exit code.
+#[tauri::command]
+async fn run_step(app: AppHandle, step: String, arg: Option<String>) -> Result<i32, String> {
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = home();
+        let mut child = step_command(&step, arg, &home, &version)?
+            .env("PATH", full_path(&home)?)
+            .env("NO_COLOR", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("No pude ejecutar el paso {step}: {e}"))?;
+        let (out, err) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
+        let a = app.clone();
+        let t = std::thread::spawn(move || pump(err, |l| { let _ = a.emit("setup-line", l); }));
+        pump(out, |l| { let _ = app.emit("setup-line", l); });
+        let _ = t.join();
+        Ok(child.wait().map_err(|e| e.to_string())?.code().unwrap_or(-1))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Starts `kibo serve`; the page then moves to `url`. A failure is the error sheet, and the app quits.
+#[tauri::command]
+async fn start(app: AppHandle) -> Result<serde_json::Value, String> {
+    let res = tauri::async_runtime::spawn_blocking(|| start_server(&home())).await.map_err(|e| e.to_string())?;
+    match res {
+        Ok((child, port, token, version)) => {
+            *app.state::<Server>().0.lock().unwrap() = Some(child);
+            PORT.store(port, Ordering::SeqCst);
+            Ok(serde_json::json!({ "url": format!("http://127.0.0.1:{port}/?t={token}"), "version": version }))
+        }
+        Err(msg) => {
+            fail(&app, msg.clone());
+            Err(msg)
+        }
+    }
+}
+
+/// Stops the `kibo serve` this app started (before reinstalling Kibo Core at the app's version).
+#[tauri::command]
+async fn stop(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || stop_server(&app)).await.map_err(|e| e.to_string())
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default())
 }
 
 fn last_lines(text: &str, n: usize) -> String {
@@ -49,10 +190,9 @@ fn last_lines(text: &str, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-/// Start `kibo serve`; its stderr goes to ~/Library/Logs/Kibo/serve.log. Returns the child, port and token.
-fn start_server(home: &Path) -> Result<(Child, u16, String), String> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    let kibo = find_kibo(std::env::var("KIBO_BIN").ok(), home, &path).ok_or(
+/// Start `kibo serve`; its stderr goes to ~/Library/Logs/Kibo/serve.log. Returns the child, port, token and version.
+fn start_server(home: &Path) -> Result<(Child, u16, String, String), String> {
+    let kibo = find_kibo(home).ok_or(
         "No encuentro el comando kibo. Instálalo con:\nuv tool install --python 3.13 git+https://github.com/GustavoD1/kibo",
     )?;
     let logs = home.join("Library/Logs/Kibo");
@@ -60,11 +200,9 @@ fn start_server(home: &Path) -> Result<(Child, u16, String), String> {
     let log = logs.join("serve.log");
     let err = File::create(&log).map_err(|e| format!("No puedo escribir {}: {e}", log.display()))?;
     // The engine runs whisperkit-cli, uv and the AI CLIs: give it the usual folders, as the nightly close does.
-    let full_path = std::env::join_paths(usual_dirs(home).into_iter().chain(std::env::split_paths(&path)))
-        .map_err(|e| e.to_string())?;
     let mut child = Command::new(&kibo)
         .arg("serve")
-        .env("PATH", full_path)
+        .env("PATH", full_path(home)?)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(err)
@@ -75,10 +213,10 @@ fn start_server(home: &Path) -> Result<(Child, u16, String), String> {
     let mut line = String::new();
     let _ = out.read_line(&mut line);
     match parse_ready(&line) {
-        Some((port, token)) => {
+        Some((port, token, version)) => {
             // Keep draining stdout so a chatty engine never blocks on a full pipe.
             std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
-            Ok((child, port, token))
+            Ok((child, port, token, version))
         }
         None => {
             let _ = child.wait();
@@ -170,29 +308,15 @@ fn main() {
                 })
                 .build(),
         )
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .invoke_handler(tauri::generate_handler![setup_state, run_step, start, stop])
         .manage(Server(Mutex::new(None)))
         .setup(move |app| {
             // Another app may own Option+Space: Kibo still opens, just without the shortcut.
             let _ = app.global_shortcut().register(option_space);
+            // The start-up page (app/ui) drives the rest: welcome steps, updater, `start`, version check.
             open_window(app.handle())?;
-            let handle = app.handle().clone();
-            let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-            std::thread::spawn(move || match start_server(&home) {
-                Ok((child, port, token)) => {
-                    *handle.state::<Server>().0.lock().unwrap() = Some(child);
-                    PORT.store(port, Ordering::SeqCst);
-                    let url: Url = format!("http://127.0.0.1:{port}/?t={token}").parse().expect("valid url");
-                    match handle.get_webview_window("main") {
-                        Some(w) => {
-                            if let Err(e) = w.navigate(url) {
-                                fail(&handle, format!("No pude abrir la interfaz: {e}"));
-                            }
-                        }
-                        None => handle.exit(0), // the owner closed the window while Kibo was starting
-                    }
-                }
-                Err(msg) => fail(&handle, msg),
-            });
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -212,7 +336,7 @@ mod tests {
     #[test]
     fn ready_line_gives_port_and_token() {
         let line = r#"{"port": 51717, "token": "abc-_9", "version": "0.2.0", "pid": 7}"#;
-        assert_eq!(parse_ready(line), Some((51717, "abc-_9".to_string())));
+        assert_eq!(parse_ready(line), Some((51717, "abc-_9".to_string(), "0.2.0".to_string())));
     }
 
     #[test]
@@ -229,12 +353,12 @@ mod tests {
         let bin = home.join(".local/bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("kibo"), "").unwrap();
-        assert_eq!(find_kibo(None, &home, "/usr/bin:/bin"), Some(bin.join("kibo")));
+        assert_eq!(find_bin("kibo", None, &home, "/usr/bin:/bin"), Some(bin.join("kibo")));
         // $KIBO_BIN wins when it exists, and is skipped when it does not.
         let other = home.join("kibo-dev");
         std::fs::write(&other, "").unwrap();
-        assert_eq!(find_kibo(Some(other.display().to_string()), &home, ""), Some(other));
-        assert_eq!(find_kibo(Some("/nope/kibo".into()), &home, ""), Some(bin.join("kibo")));
+        assert_eq!(find_bin("kibo", Some(other.display().to_string()), &home, ""), Some(other));
+        assert_eq!(find_bin("kibo", Some("/nope/kibo".into()), &home, ""), Some(bin.join("kibo")));
         std::fs::remove_dir_all(&home).unwrap();
     }
 
@@ -242,5 +366,42 @@ mod tests {
     fn last_lines_keeps_the_tail() {
         assert_eq!(last_lines("a\n\nb\nc\n", 2), "b\nc");
         assert_eq!(last_lines("", 3), "");
+    }
+
+    #[test]
+    fn vault_comes_from_the_config_line() {
+        assert_eq!(vault_from_config("vault = \"/Users/a/kibo-vault\"\nother = 1\n"), Some("/Users/a/kibo-vault".into()));
+        assert_eq!(vault_from_config("# vault_old = x\nlang = \"es\"\n"), None);
+        assert_eq!(vault_from_config(""), None);
+    }
+
+    #[test]
+    fn editable_receipt_is_development() {
+        assert!(is_editable(r#"requirements = [{ name = "kibo", editable = "/Users/gus/kibo" }]"#));
+        assert!(!is_editable(r#"requirements = [{ name = "kibo", url = "https://x/kibo-0.3.0-py3-none-any.whl" }]"#));
+    }
+
+    #[test]
+    fn pump_splits_on_newlines_and_carriage_returns() {
+        let mut got = Vec::new();
+        pump(&b"uno\n\n 10%|#\r 55%|###\rfin"[..], |l| got.push(l));
+        assert_eq!(got, ["uno", " 10%|#", " 55%|###", "fin"]);
+    }
+
+    #[test]
+    fn steps_have_their_commands() {
+        let home = std::env::temp_dir().join(format!("kibo-step-test-{}", std::process::id()));
+        let bin = home.join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("uv"), "").unwrap();
+        let args = |c: &Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let c = step_command("kibo", None, &home, "0.3.0").unwrap();
+        assert_eq!(c.get_program(), bin.join("uv"));
+        assert_eq!(args(&c)[..5], ["tool", "install", "--python", "3.13", "--force"]);
+        if std::env::var("KIBO_INSTALL_FROM").is_err() {
+            assert_eq!(args(&c)[5], "https://github.com/GustavoD1/kibo/releases/download/v0.3.0/kibo-0.3.0-py3-none-any.whl");
+        }
+        assert!(step_command("nope", None, &home, "0.3.0").is_err());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

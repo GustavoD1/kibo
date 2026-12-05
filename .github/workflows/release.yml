@@ -1,6 +1,7 @@
 name: Release
 
-# Push a tag vMAJOR.MINOR.PATCH matching the version in pyproject.toml (e.g. v0.2.0) to publish a GitHub Release.
+# Push a tag vMAJOR.MINOR.PATCH matching the version in pyproject.toml and app/src-tauri/tauri.conf.json (e.g. v0.3.0)
+# to publish a GitHub Release: the Python package, Kibo.app's .dmg and the shell updater's files.
 on:
   push:
     tags: ["v*"]
@@ -14,15 +15,39 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - name: Tag is vX.Y.Z and matches the package version
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Tag is vX.Y.Z and matches the package and shell versions
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
           version="v$(uv version --short)"
           [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != pyproject $version"; exit 1; }
+          shell="v$(jq -r .version app/src-tauri/tauri.conf.json)"
+          [ "$shell" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME != tauri.conf.json $shell"; exit 1; }
       - run: uv sync --locked
       - run: uv run pytest -q
       - run: uv build
+      - name: Build Kibo.app, the .dmg and the signed updater bundle
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          npm ci
+          npx tauri build --ci --config '{"bundle":{"createUpdaterArtifacts":true}}'
+      - name: Collect the shell's files and write latest.json for the updater
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          out=app/src-tauri/target/release/bundle
+          mkdir shell
+          cp "$out/dmg/Kibo_${v}_aarch64.dmg" "$out/macos/Kibo.app.tar.gz" "$out/macos/Kibo.app.tar.gz.sig" shell/
+          jq -n --arg v "$v" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --rawfile sig shell/Kibo.app.tar.gz.sig \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/Kibo.app.tar.gz" \
+            '{version: $v, pub_date: $date, platforms: {"darwin-aarch64": {signature: ($sig | rtrimstr("\n")), url: $url}}}' > shell/latest.json
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/* shell/* --generate-notes --verify-tag
