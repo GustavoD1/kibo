@@ -198,7 +198,8 @@ def transcribe(path: Path, language: str | None = None) -> str:
            + (f" stderr={proc.stderr.strip()[-200:]!r}" if proc.returncode or not lines else ""))
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip()[-300:] or "whisperkit failed")
-    return lines[-1] if lines else ""
+    text = lines[-1] if lines else ""
+    return text if any(c.isalnum() for c in text) else ""  # silence comes back as «.» or «…»
 
 
 def save_dictation(text: str, kind: str) -> str:

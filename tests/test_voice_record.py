@@ -74,3 +74,12 @@ def test_meter_ticks_and_finish_stops_like_enter(monkeypatch, tmp_path):
                                finish=finish)
     assert spoke and time.time() - t0 < 3 and secs > 0.5
     assert ticks and 0 < ticks[-1][0] <= 1 and ticks[-1][1] is True  # a 0-1 level and «te escucho»
+
+
+def test_transcribe_punctuation_only_is_empty(monkeypatch, tmp_path):
+    import subprocess
+    monkeypatch.setattr(voice, "_debug", lambda line: None)
+    monkeypatch.setattr(voice, "model_path", lambda: tmp_path)
+    for out, want in ((".\n", ""), ("…\n", ""), ("Hola, Kibo.\n", "Hola, Kibo.")):
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+        assert voice.transcribe(tmp_path / "a.wav") == want
