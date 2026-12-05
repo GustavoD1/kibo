@@ -764,7 +764,10 @@ WRITE_HERE = re.compile(  # matched against _norm(text): lower case, no accents
     r"make|create|write|save|edit|update|fill|turn|put)\b.{0,60}?"
     r"\b(excel|word|pdf|powerpoint|power point|presentacion|diapositivas?|hoja de calculo|spreadsheet|slides?|deck|"
     r"csv|markdown|docx|xlsx|pptx)\b|"
-    r"^\W*(y\s+)?(ahora\s+)?(un|una|otro|otra|an?)\s+(excel|word|pdf|powerpoint|presentacion|hoja de calculo)\b")
+    r"^\W*(y\s+)?(ahora\s+)?(un|una|otro|otra|an?)\s+(excel|word|pdf|powerpoint|presentacion|hoja de calculo)\b|"
+    # «hazme un documento (de texto) con…», but not «hazme un resumen del documento» (2026-12-05)
+    r"\b(cre[ae]\w*|gener\w*|haz(me)?|escrib\w*|redact\w*|prepar\w*|make|create|write)\s+(me\s+)?(un|una|otro|an?)\s+"
+    r"(documento|document|txt|archivo de texto|fichero de texto|informe|report)\b")
 EDIT_VERB = re.compile(r"\b(cambi\w*|modific\w*|edit\w*|corrig\w*|arregl\w*|anad\w*|agreg\w*|actualiz\w*|"
                        r"reescrib\w*|escrib\w*|cre[ae]\w*|guard\w*|renombr\w*|quit\w*|elimin\w*|borr\w*|pon(me|le)?|"
                        r"refactoriz\w*|change|fix|edit|add|update|rewrite|write|create|save|rename|remove|delete|erase)\b")
