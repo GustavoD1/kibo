@@ -37,7 +37,7 @@ body:
     attributes:
       label: Kibo version
       description: The `kibo` line of `uv tool list`.
-      placeholder: kibo v0.3.0
+      placeholder: kibo v0.3.1
     validations:
       required: true
   - type: textarea
