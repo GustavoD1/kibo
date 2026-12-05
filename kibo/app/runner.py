@@ -37,6 +37,7 @@ class Runner:
         self.sink = AppSink(self._record)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self._running: dict | None = None  # {id, chat} of the turn in _thread, for clients that load mid-turn
         self._interruptible = False
         self._sessions: dict[str, tuple[agent.Session, object]] = {}
 
@@ -58,7 +59,10 @@ class Runner:
             ui.settings["details"] = details
         return dict(ui.settings)
 
-    def _start(self, target, chat=None, pre=None) -> str:
+    def running(self) -> dict | None:
+        return self._running
+
+    def _start(self, target, chat=None, pre=None, chat_id=None) -> str:
         tid = uuid.uuid4().hex[:8]
         with self._lock:
             if self._thread is not None:
@@ -67,6 +71,7 @@ class Runner:
                 pre()  # saved under the same lock as the Busy check: two submits can't both get through
             self._events = []
             self.sink.begin(tid)  # before the thread exists, so a stop() right after submit is never undone
+            self._running = {"id": tid, "chat": chat.id if chat else chat_id}
             self._thread = threading.Thread(target=self._worker, args=(tid, target, chat), daemon=True)
             self._thread.start()
         return tid
@@ -80,7 +85,7 @@ class Runner:
         return self._start(lambda tid: self._turn(tid, chat, text, files), chat, pre)
 
     def voice(self, chat_id: str) -> str:
-        return self._start(self._listen)
+        return self._start(self._listen, chat_id=chat_id)
 
     def forget(self, chat_id: str) -> None:
         self._sessions.pop(chat_id, None)
@@ -120,7 +125,7 @@ class Runner:
 
         def free():
             with self._lock:
-                self._thread = None  # free before `done`, so the client may submit right after it
+                self._thread = self._running = None  # free before `done`, so the client may submit right after it
 
         def done():
             self._emit({"type": "done", "turn": tid, "stopped": stopped or self.sink._cancelled})

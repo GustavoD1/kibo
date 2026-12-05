@@ -4,7 +4,7 @@ import DiffCard from "./DiffCard";
 import { Icon } from "./icons";
 import Message from "./Message";
 import QuestionCard from "./QuestionCard";
-import { useKibo } from "./store";
+import { openQuestion, useKibo } from "./store";
 
 /** Events of the running turn, in order. Nothing is shown once the turn is done. */
 export default function LiveTurn({ chatId }: { chatId: string }) {
@@ -21,8 +21,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
     if (n?.type === "question") pairs.set(e.seq, n);
   });
   const paired = new Set([...pairs.values()].map((q) => q.seq));
-  const last = events.filter((e) => e.type === "question").slice(-1)[0];
-  const answered = last && events.some((e) => e.seq > last.seq && e.type !== "thinking" && e.type !== "thinking_end");
+  const open = openQuestion(events);
   return (
     <div className="live" aria-live="polite">
       {events.map((e, i) => {
@@ -45,7 +44,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
               </section>
             );
           case "answer": return <Message key={e.seq} chatId={chatId} index={-1} msg={{ role: "kibo", text: e.text, meta: e as any }} />;
-          case "question": return paired.has(e.seq) ? null : e === last && !answered ? <QuestionCard key={e.seq} q={e} /> : null;
+          case "question": return paired.has(e.seq) ? null : e === open ? <QuestionCard key={e.seq} q={e} /> : null;
           default: return null;
         }
       })}

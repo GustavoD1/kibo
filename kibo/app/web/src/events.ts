@@ -22,8 +22,8 @@ export type KiboEvent = Base &
     | { type: "done"; stopped: boolean }
   );
 
-/** Subscribes to /api/events; reconnects with backoff and replays from the last seq seen. */
-export function connectEvents(onEvent: (e: KiboEvent) => void): () => void {
+/** Subscribes to /api/events; reconnects with backoff and replays from the last seq seen, except after 4401. */
+export function connectEvents(onEvent: (e: KiboEvent) => void, onAuthLost?: () => void): () => void {
   let ws: WebSocket | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -45,8 +45,9 @@ export function connectEvents(onEvent: (e: KiboEvent) => void): () => void {
       last = e.seq;
       onEvent(e);
     };
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (stopped) return;
+      if (e.code === 4401) { stopped = true; onAuthLost?.(); return; } // new token after a restart: retrying can't work
       timer = setTimeout(open, delay);
       delay = Math.min(delay * 2, 5000);
     };

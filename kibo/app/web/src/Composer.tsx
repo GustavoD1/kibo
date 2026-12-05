@@ -25,6 +25,8 @@ function upload(chat: string, file: File, onPct: (p: number) => void): Promise<s
   });
 }
 
+const MAX_UPLOAD = 50 * 1024 * 1024; // same limit and text as api.py, which may reset the connection instead of answering
+const TOO_BIG = "el archivo pesa más de 50 MB";
 const msg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "Algo falló");
 
 /** Wraps the thread (the drop target) and renders the input bar under it. */
@@ -71,6 +73,10 @@ export default function Composer({ children }: { children: ReactNode }) {
 
   async function attach(list: File[]) {
     if (!list.length || blocked) return;
+    const big = list.filter((f) => f.size > MAX_UPLOAD);
+    list = list.filter((f) => f.size <= MAX_UPLOAD);
+    setChips((cs) => [...cs, ...big.map((f): Chip => ({ id: ++seq.current, name: f.name, status: "err", pct: 0, error: TOO_BIG }))]);
+    if (!list.length) return;
     const added = list.map((f) => ({ f, c: { id: ++seq.current, name: f.name, status: "up", pct: 0 } as Chip }));
     setChips((cs) => [...cs, ...added.map((a) => a.c)]);
     const patch = (cid: number, p: Partial<Chip>) => setChips((cs) => cs.map((c) => (c.id === cid ? { ...c, ...p } : c)));
@@ -117,13 +123,6 @@ export default function Composer({ children }: { children: ReactNode }) {
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
   };
-  // Always cancel the browser default so a stray drop never navigates away from the app.
-  useEffect(() => {
-    const stopNav = (e: Event) => e.preventDefault();
-    window.addEventListener("dragover", stopNav);
-    window.addEventListener("drop", stopNav);
-    return () => { window.removeEventListener("dragover", stopNav); window.removeEventListener("drop", stopNav); };
-  }, []);
   const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (!blocked) attach([...e.dataTransfer.files]); };
   const pick = (name: string) => { setText(name + " "); setMenuOff(true); box.current?.focus(); };
 

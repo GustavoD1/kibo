@@ -89,3 +89,22 @@ describe("draft", () => {
     expect(reduce(s, { type: "draft", text: null }).draft).toBeNull();
   });
 });
+
+describe("turn end and restart", () => {
+  const chat = { id: "c1", title: "t", updated: 1, folder: null, mode: "chat" as const, messages: [], turns: [] };
+  it("chat_reloaded replaces the open chat only, and keeps the view", () => {
+    let s = reduce(reduce(initial, { type: "chat", chat }), { type: "view", view: "settings" });
+    s = reduce(s, { type: "chat_reloaded", chat: { ...chat, title: "nuevo" } });
+    expect(s.currentChat?.title).toBe("nuevo");
+    expect(s.view).toBe("settings");
+    expect(reduce(s, { type: "chat_reloaded", chat: { ...chat, id: "otro" } }).currentChat?.id).toBe("c1");
+  });
+  it("a second turn action for the same id keeps its events", () => {
+    let s = reduce(initial, { type: "turn", id: "t" });
+    s = reduce(s, { type: "event", event: { seq: 1, turn: "t", type: "say", text: "hi" } });
+    expect(reduce(s, { type: "turn", id: "t" }).turn.events).toHaveLength(1);
+  });
+  it("auth_lost sets the flag", () => {
+    expect(reduce(initial, { type: "auth_lost" }).authLost).toBe(true);
+  });
+});
