@@ -825,6 +825,7 @@ def about_folder(text: str, session) -> bool:
     folder = getattr(session, "folder", None)
     if not folder:
         return False
+    from . import npu
     from .router import wants_web
     why = ""
     if PATH_LIKE.search(text) or FOLDER_WORDS.search(text) or CODE_HERE.search(text) or WRITE_HERE.search(_norm(text)):
@@ -833,7 +834,9 @@ def about_folder(text: str, session) -> bool:
         why = "sigue con lo que acabas de escribir: " + ", ".join(folder.last_written[:3])
     elif wants_web(text):  # current events need the web, even if a word matches a file (2026-12-03)
         why = ""
-    elif shared := _words(text) & folder.names():
+    elif (shared := _words(text) & folder.names()) and (len(shared) > 1 or not npu.available()
+                                                         or _npu_says_folder(text, folder)):
+        # one common word is weak: «una recomendación de un juego indie» ↔ a file about recommendations (2026-12-05)
         why = "nombra " + ", ".join(sorted(shared)[:3])
     elif session.core_msgs is not None and (session.follow_up(text) or re.match(
             r"^\W*(y|e|and|also|tambi[eé]n|entonces|vale|ok)\b", text, re.I)):
