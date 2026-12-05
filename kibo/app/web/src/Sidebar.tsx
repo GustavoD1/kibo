@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "./api";
 import FolderDialog from "./FolderDialog";
 import { Icon, type IconName } from "./icons";
-import { formatSize, groupChats, loadChats, useKibo, type Chat, type Mode, type View } from "./store";
+import { dropQuestion, formatSize, groupChats, loadChats, useKibo, type Chat, type Mode, type View } from "./store";
 
 const Logo = () => (
   <svg width="22" height="22" viewBox="0 0 128 128" aria-hidden="true">
@@ -24,20 +24,22 @@ export default function Sidebar() {
   const { state, dispatch } = useKibo();
   const { mode } = state;
   const [ask, setAsk] = useState(false);
-  const open = (id: string) => api<Chat>(`/api/chats/${id}`).then((chat) => dispatch({ type: "chat", chat })).catch(() => {});
+  const leave = () => dropQuestion(state.turn); // every way out of the open chat cancels its pending question
+  const open = (id: string) => (id === state.currentChat?.id ? Promise.resolve() : leave())
+    .then(() => api<Chat>(`/api/chats/${id}`)).then((chat) => dispatch({ type: "chat", chat })).catch(() => {});
   const create = () => {
-    if (mode === "chat") return dispatch({ type: "chat", chat: null });
+    if (mode === "chat") return void leave().then(() => dispatch({ type: "chat", chat: null }));
     setAsk(true);
   };
   return (
     <nav className="side" aria-label="Barra lateral">
       {ask && <FolderDialog onClose={() => setAsk(false)} onCreated={(chat) => {
-        setAsk(false); dispatch({ type: "chat", chat }); loadChats(dispatch, mode).catch(() => {});
+        setAsk(false); leave().then(() => dispatch({ type: "chat", chat })); loadChats(dispatch, mode).catch(() => {});
       }} />}
       <div className="brand"><Logo />Kibo</div>
       <div className="seg" role="group" aria-label="Modo">
         {(["chat", "core"] as Mode[]).map((m) => (
-          <button key={m} className={m === mode ? "on" : ""} aria-pressed={m === mode} onClick={() => dispatch({ type: "mode", mode: m })}>
+          <button key={m} className={m === mode ? "on" : ""} aria-pressed={m === mode} onClick={() => leave().then(() => dispatch({ type: "mode", mode: m }))}>
             {m === "chat" ? "Chat" : "Core"}
           </button>
         ))}

@@ -35,3 +35,4 @@
   .loaded-w { display: none; }
   .speak-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+.banner { padding: 8px 16px; color: var(--red-text); background: color-mix(in srgb, var(--red) 12%, transparent); border-bottom: 1px solid var(--red); font-size: 13px; }

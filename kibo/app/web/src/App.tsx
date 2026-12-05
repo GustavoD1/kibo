@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import CoreView from "./CoreView";
 import Composer from "./Composer";
 import Sidebar from "./Sidebar";
@@ -16,12 +17,24 @@ function Main() {
   return View ? <View /> : <Composer><CoreView /></Composer>;
 }
 
+function Restarted() {
+  return useKibo().state.authLost ? <div className="banner" role="alert">Kibo se ha reiniciado. Vuelve a abrirlo.</div> : null;
+}
+
 export default function App() {
+  // Cancel the browser default on every view, so a stray drop never navigates away from the app.
+  useEffect(() => {
+    const stopNav = (e: Event) => e.preventDefault();
+    window.addEventListener("dragover", stopNav);
+    window.addEventListener("drop", stopNav);
+    return () => { window.removeEventListener("dragover", stopNav); window.removeEventListener("drop", stopNav); };
+  }, []);
   return (
     <KiboProvider>
       <div className="app">
         <Sidebar />
         <div className="main">
+          <Restarted />
           <TopBar />
           <Main />
         </div>

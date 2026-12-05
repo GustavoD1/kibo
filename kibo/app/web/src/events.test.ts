@@ -4,12 +4,12 @@ import { connectEvents, type KiboEvent } from "./events";
 class MockWS {
   static all: MockWS[] = [];
   onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
   closed = false;
   constructor(public url: string) { MockWS.all.push(this); }
   close() { this.closed = true; }
   send(ev: object) { this.onmessage?.({ data: JSON.stringify(ev) }); }
-  drop() { this.onclose?.(); }
+  drop(code = 1006) { this.onclose?.({ code }); }
 }
 const ev = (seq: number, text = "x") => ({ type: "info", seq, turn: null, text });
 const last = () => MockWS.all[MockWS.all.length - 1];
@@ -64,6 +64,15 @@ describe("events", () => {
     last().drop();
     vi.advanceTimersByTime(500);
     expect(last().url).toContain("since=2");
+  });
+
+  it("gives up on 4401 (server restarted with a new token) and says so", () => {
+    const lost = vi.fn();
+    connectEvents(() => {}, lost);
+    last().drop(4401);
+    vi.advanceTimersByTime(10000);
+    expect(MockWS.all).toHaveLength(1);
+    expect(lost).toHaveBeenCalledTimes(1);
   });
 
   it("stops reconnecting after the disposer", () => {

@@ -129,10 +129,14 @@ describe("Composer", () => {
     expect(screen.getByText("tarde.txt")).toBeTruthy();
   });
 
-  it("cancels the browser default on stray drops", () => {
+  it("marks a file over 50 MB as an error without uploading it", async () => {
     show();
-    const ev = new Event("drop", { cancelable: true });
-    window.dispatchEvent(ev);
-    expect(ev.defaultPrevented).toBe(true);
+    const big = new File(["x"], "video.mov");
+    Object.defineProperty(big, "size", { value: 50 * 1024 * 1024 + 1 });
+    fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [big, new File(["x"], "ok.txt")] } });
+    await waitFor(() => expect(xhrs.length).toBe(1));
+    expect(xhrs[0].url).toContain("ok.txt");
+    expect(screen.getByText("el archivo pesa más de 50 MB")).toBeTruthy();
+    expect(document.querySelector(".cchip.err")?.textContent).toContain("video.mov");
   });
 });

@@ -87,3 +87,27 @@ def test_update_refuses_bad_version_and_dev(client, monkeypatch):
         assert client.post("/api/update", headers=H, json={"version": v}).status_code == 400
     monkeypatch.setattr(api, "_editable", lambda: True)
     assert client.post("/api/update", headers=H, json={"version": "1.2.3"}).status_code == 400
+
+
+def test_write_web_keeps_trailing_comment(tmp_path):
+    f = tmp_path / "kibo.toml"
+    f.write_text('[web]\nenabled = true   # owner decision 2026-12-03 (AGENTS.md "Web answers")\n')
+    update.write_web(False, f)
+    assert f.read_text() == '[web]\nenabled = false   # owner decision 2026-12-03 (AGENTS.md "Web answers")\n'
+
+
+def test_write_web_indented_key_only_in_web(tmp_path):
+    f = tmp_path / "kibo.toml"
+    f.write_text("[web]\n  max = 3\n  enabled = false\n[web.extra]\nenabled = false\n")
+    update.write_web(True, f)
+    assert f.read_text() == "[web]\n  max = 3\n  enabled = true\n[web.extra]\nenabled = false\n"
+
+
+def test_write_web_refuses_invalid_result(tmp_path):
+    f = tmp_path / "kibo.toml"
+    before = "[web]\nenabled = true\nenabled = true\n"  # already broken: a duplicate key
+    f.write_text(before)
+    with pytest.raises(ValueError, match="kibo.toml"):
+        update.write_web(False, f)
+    assert f.read_text() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["kibo.toml"]

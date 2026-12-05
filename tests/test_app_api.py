@@ -30,6 +30,11 @@ class FakeRunner:
     def join(self, timeout):
         pass
 
+    def running(self):
+        return self.turn
+
+    turn = None
+
 
 @pytest.fixture
 def fake():
@@ -53,6 +58,12 @@ def test_auth(client):
 def test_status(client):
     r = client.get("/api/status", headers=H)
     assert r.status_code == 200 and r.json()["version"]
+
+
+def test_status_reports_running_turn(client, fake):
+    assert client.get("/api/status", headers=H).json()["running"] is None
+    fake.turn = {"id": "t1", "chat": "c1"}
+    assert client.get("/api/status", headers=H).json()["running"] == {"id": "t1", "chat": "c1"}
 
 
 def test_models(client):

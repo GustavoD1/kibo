@@ -403,3 +403,21 @@ def test_save_keeps_lines_after_the_answer_and_applied(env, monkeypatch):
     meta = chats.load(chat.id).messages[1]["meta"]
     assert meta["after"] == [{"type": "ok", "text": "Hecho: app.py. /deshacer lo revierte."}, {"type": "warn", "text": "ojo"}]
     assert meta["applied"] == ["~app.py"]
+
+
+def test_running_reports_turn_and_chat(env, monkeypatch):
+    runner, events, wait = env
+    go = threading.Event()
+
+    def run_line(text, session, folder, confirm=None):
+        go.wait(5)
+        return session
+    fake(monkeypatch, run_line)
+    chat = chats.new("chat")
+    chats.save(chat)
+    assert runner.running() is None
+    tid = runner.submit(chat.id, "hola", [])
+    assert runner.running() == {"id": tid, "chat": chat.id}
+    go.set()
+    wait()
+    assert runner.running() is None
