@@ -28,4 +28,21 @@ describe("FolderDialog", () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(chat));
     expect(JSON.parse((f.mock.calls[0] as any)[1].body)).toEqual({ mode: "core", folder: "/p" });
   });
+  it("has no picker in a browser", () => {
+    render(<FolderDialog onCreated={() => {}} onClose={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Elegir…" })).toBeNull();
+  });
+  it("fills the path from the native picker inside the app and keeps it on cancel", async () => {
+    const open = vi.fn().mockResolvedValueOnce("/Users/yo/proyecto").mockResolvedValueOnce(null);
+    vi.stubGlobal("__TAURI__", { dialog: { open } });
+    render(<FolderDialog onCreated={() => {}} onClose={() => {}} />);
+    const input = screen.getByLabelText("Ruta de la carpeta") as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Elegir…" }));
+    await waitFor(() => expect(input.value).toBe("/Users/yo/proyecto"));
+    expect(open).toHaveBeenCalledWith({ directory: true, title: "Elige una carpeta" });
+    fireEvent.click(screen.getByRole("button", { name: "Elegir…" }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r)); // let the cancelled pick settle
+    expect(input.value).toBe("/Users/yo/proyecto");
+  });
 });
