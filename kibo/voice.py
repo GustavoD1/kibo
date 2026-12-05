@@ -37,11 +37,18 @@ class MicError(RuntimeError):
     """The microphone did not open or sends no audio (usually a macOS permission)."""
 
 
-MIC_HELP = ("Revisa Ajustes del Sistema → Privacidad y seguridad → Micrófono y activa tu app de terminal "
-            "(Terminal, iTerm…). Después cierra y vuelve a abrir la terminal.")
+MIC_HELP = ("Revisa Ajustes del Sistema → Privacidad y seguridad → Micrófono y activa Kibo o tu app de terminal "
+            "(Terminal, iTerm…). Después ciérrala y vuelve a abrirla.")
 SILENCE_STOP = 3.0      # seconds of silence after speaking → stop (room to think mid-sentence)
 NO_SPEECH_GIVEUP = 12   # seconds without any voice → give up
 VOICED_TICKS = 4        # ticks above threshold (not necessarily consecutive, ~0.25 s) = someone is speaking
+OPEN_TIMEOUT = 30       # the first open waits while macOS asks for the microphone permission
+
+
+def threshold_for(floor: float) -> float:
+    """Voice level above the room's noise. The old minimum of 250 missed the owner at 50 % input volume
+    (his voice peaked at 114-179 over a floor of 9-18, voice-debug.log 2026-12-05)."""
+    return min(max(floor * 4, 40.0), 1500.0)
 DEBUG_LOG = STATE_DIR / "voice-debug.log"
 
 
@@ -66,20 +73,30 @@ def record(path: Path, out=sys.stdout) -> tuple[float, bool]:
         levels.append(float(np.sqrt(np.mean(indata.astype(np.float32) ** 2))))  # RMS
 
     opened: dict = {}
+    lock = threading.Lock()
 
     def _open():
         try:
             st = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", callback=cb, blocksize=800)
             st.start()
-            opened["s"] = st
         except Exception as exc:  # noqa: BLE001
             opened["e"] = exc
+            return
+        with lock:
+            if opened.get("gave_up"):  # record() already left: a stream left running crashed the process
+                st.stop()
+                st.close()
+            else:
+                opened["s"] = st
 
     out.write("  ◌ Abriendo el micrófono…")
     out.flush()
     th = threading.Thread(target=_open, daemon=True)
     th.start()
-    th.join(8)
+    th.join(OPEN_TIMEOUT)
+    with lock:
+        if "s" not in opened:
+            opened["gave_up"] = True
     if "s" not in opened:
         out.write("\r\033[K")
         raise MicError(f"El micrófono no responde. {MIC_HELP}" if "e" not in opened else
@@ -87,7 +104,7 @@ def record(path: Path, out=sys.stdout) -> tuple[float, bool]:
     stream = opened["s"]
     time.sleep(0.3)
     floor = float(np.percentile(levels, 30)) if levels else 0.0
-    threshold = min(max(floor * 3, 250.0), 1500.0)
+    threshold = threshold_for(floor)
     start, seen, voiced, spoke, last_voice, hist, peak = time.time(), len(levels), 0, False, None, [], 0.0
     bars = "▁▂▃▄▅▆▇█"
     try:

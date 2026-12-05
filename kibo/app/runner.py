@@ -171,7 +171,11 @@ class Runner:
         from .. import voice
         with tempfile.TemporaryDirectory() as d:
             wav = Path(d) / "voz.wav"
-            voice.record(wav, out=io.StringIO())
+            try:
+                voice.record(wav, out=io.StringIO())
+            except voice.MicError as exc:  # the owner's words, not «Algo falló»
+                ui.warn(str(exc))
+                return
             self.sink.check_cancel()  # record() may swallow the interrupt
             text = voice.transcribe(wav)
         self._emit({"type": "voice_text", "turn": tid, "text": text})
