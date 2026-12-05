@@ -267,3 +267,7 @@ def test_status_loaded_label(client, monkeypatch):
     assert client.get("/api/status", headers=H).json()["loaded"]["label"] == "Some-Model-4bit"
     monkeypatch.setattr(api.model_server, "current", lambda: None)
     assert client.get("/api/status", headers=H).json()["loaded"] is None
+    for bad in ({"pid": 1}, {"pid": 1, "model": None}, {"pid": 1, "model": 3}, {"pid": 1, "model": ""}):
+        monkeypatch.setattr(api.model_server, "current", lambda bad=bad: bad)
+        r = client.get("/api/status", headers=H)
+        assert r.status_code == 200 and r.json()["loaded"] == bad

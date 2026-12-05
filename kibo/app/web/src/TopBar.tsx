@@ -20,7 +20,7 @@ export default function TopBar() {
     api("/api/settings", { method: "POST", body: JSON.stringify(patch) }).catch(() => setCfg(cfg));
   };
   const { loaded, free_gb } = state.status ?? { loaded: null, free_gb: null };
-  const name = loaded?.label ?? loaded?.model.split("/").pop();
+  const name = loaded?.label ?? loaded?.model?.split("/").pop();
   return (
     <header className="top">
       <label className="chip">
