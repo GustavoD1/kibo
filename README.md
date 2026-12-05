@@ -247,13 +247,14 @@ microphone after each update of an unsigned app.
 **Build it from a clone** (needs Rust: `brew install rustup && rustup default stable`):
 
 ```bash
-cd app && npm ci && CI=true npx tauri build    # → src-tauri/target/release/bundle/{macos/Kibo.app,dmg/Kibo_X.Y.Z_aarch64.dmg}
+cd app && npm ci && npm run build    # → src-tauri/target/release/bundle/{macos/Kibo.app,dmg/Kibo_X.Y.Z_aarch64.dmg}
 cp -R src-tauri/target/release/bundle/macos/Kibo.app ~/Applications/
 ```
 
-`CI=true` skips the step that arranges the `.dmg` window through Finder, which otherwise waits for permission to
-control Finder. To try the first launch with an unreleased Kibo Core, start the app's binary
-(`Kibo.app/Contents/MacOS/kibo-app`) with `KIBO_INSTALL_FROM` set to a wheel or a clone of this repo.
+`npm run build` runs `tauri build` as CI does, skipping the step that lays out the `.dmg` window through Finder
+(it would wait for permission to control Finder). `app/e2e/run.sh` drives the real window with no one at the keyboard
+(first launch, an external link, a self-update from a local server); see its header. To try the first launch with an unreleased Kibo Core, start the
+app's binary (`Kibo.app/Contents/MacOS/kibo-app`) with `KIBO_INSTALL_FROM` set to a wheel or a clone of this repo.
 
 - **Option+Space** brings Kibo to the front from any app.
 - In Core, «Elegir…» opens the macOS folder picker.

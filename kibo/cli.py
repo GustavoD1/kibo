@@ -3,7 +3,7 @@
     kibo init [carpeta]            create a vault from the template, pick models for this Mac's RAM
     kibo setup [--descargar] [--nightly HH:MM | --sin-cierre]   Neural Engine helper, models, nightly close
     kibo tool <name> [args…]       vault tools: search, status, new_note, log_action, lint, eval, index, mcp_server
-    kibo serve [--port N]          local API + WebSocket for the desktop app (prints one JSON line: port, token…)
+    kibo serve [--port N] [--exit-with-parent]   local API + WebSocket for the desktop app (prints one JSON line: port, token…)
     kibo app                       open Kibo.app (installs it from the release if missing, after asking)
     kibo core [carpeta]            Kibo Core on another folder (plain `kibo` uses the current one)
     kibo [--estado | "pregunta" | …]   Kibo Core: the chat, on the current folder if any (see `kibo --help`)
@@ -121,6 +121,16 @@ def tool(args: list[str]) -> int:
     return subprocess.run([sys.executable, str(TOOLS / f"{args[0]}.py"), *args[1:]]).returncode
 
 
+def exit_with_parent(ppid: int, interval: float = 1.0, getppid=os.getppid, stop=None) -> None:
+    """Block until the process that started us is gone (we get re-parented), then SIGTERM ourselves: the same
+    graceful shutdown as a normal quit, so a killed or crashed Kibo.app never leaves `kibo serve` behind."""
+    import signal
+    import time
+    while getppid() == ppid:
+        time.sleep(interval)
+    (stop or (lambda: os.kill(os.getpid(), signal.SIGTERM)))()
+
+
 def serve(args: list[str], open_browser: bool = False) -> int:
     """Local API for the desktop app: one JSON line {port, token, version, pid} on stdout, then serve until SIGTERM."""
     import json
@@ -138,6 +148,9 @@ def serve(args: list[str], open_browser: bool = False) -> int:
     sock.listen(128)  # before the JSON line: a client that connects right away is queued, not refused
     token = secrets.token_urlsafe(32)
     app = create_app(token)
+    if "--exit-with-parent" in args:  # Kibo.app passes it
+        import threading
+        threading.Thread(target=exit_with_parent, args=(os.getppid(),), daemon=True).start()
     print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)
     if open_browser:
         import webbrowser
