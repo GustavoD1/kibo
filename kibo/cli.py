@@ -4,7 +4,7 @@
     kibo setup [--descargar] [--nightly HH:MM | --sin-cierre]   Neural Engine helper, models, nightly close
     kibo tool <name> [args…]       vault tools: search, status, new_note, log_action, lint, eval, index, mcp_server
     kibo serve [--port N]          local API + WebSocket for the desktop app (prints one JSON line: port, token…)
-    kibo app                       open Kibo.app (without it, the same interface in the browser)
+    kibo app                       open Kibo.app (installs it from the release if missing, after asking)
     kibo core [carpeta]            Kibo Core on another folder (plain `kibo` uses the current one)
     kibo [--estado | "pregunta" | …]   Kibo Core: the chat, on the current folder if any (see `kibo --help`)
 """
@@ -23,6 +23,7 @@ TOOLS = PKG / "vaulttools"
 TEMPLATE = PKG / "template"
 LANG_NAMES = {"es": "Spanish", "en": "English"}
 APP_PATHS = (Path("/Applications/Kibo.app"), Path.home() / "Applications" / "Kibo.app")
+RELEASES = "https://github.com/GustavoD1/kibo/releases/download"
 
 # Quiet, offline by default: models are downloaded once by `kibo setup --descargar`.
 for _k, _v in {"PYDANTIC_AI_NO_BANNER": "1", "TRANSFORMERS_VERBOSITY": "error",
@@ -145,12 +146,45 @@ def serve(args: list[str], open_browser: bool = False) -> int:
     return 0
 
 
+def install_app(version: str) -> Path | None:
+    """After asking, copy Kibo.app of this exact version from its release's .dmg into ~/Applications.
+    A download made by Python carries no quarantine flag, so the unsigned app opens without Gatekeeper's warning."""
+    import tempfile
+    import urllib.request
+    dest = APP_PATHS[1]
+    try:
+        reply = input(f"  Kibo.app no está instalada. ¿Descargo la v{version} y la instalo en {dest.parent}? [s/N] ")
+    except EOFError:
+        reply = ""
+    if reply.strip().lower() not in ("s", "si", "sí", "y", "yes"):
+        return None
+    url = f"{RELEASES}/v{version}/Kibo_{version}_aarch64.dmg"
+    with tempfile.TemporaryDirectory() as tmp:
+        dmg, mnt = Path(tmp) / "Kibo.dmg", Path(tmp) / "mnt"
+        try:
+            _say("Descargando Kibo.app…")
+            urllib.request.urlretrieve(url, dmg)
+            subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mnt), str(dmg)],
+                           check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as exc:  # offline, no release for this version, bad .dmg
+            _say(f"No pude descargar {url}: {exc}")
+            return None
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["ditto", str(mnt / "Kibo.app"), str(dest)], check=True)
+        finally:
+            subprocess.run(["hdiutil", "detach", str(mnt)], capture_output=True)
+    _say(f"✓ Kibo.app instalada en {dest}")
+    return dest
+
+
 def app(args: list[str]) -> int:
-    """Open Kibo.app. Without it (the .dmg arrives in the next version), serve the same interface in the browser."""
-    found = next((p for p in APP_PATHS if p.is_dir()), None)
+    """Open Kibo.app, installing it from the release if missing. Without it, serve the same interface in the browser."""
+    from importlib.metadata import version
+    found = next((p for p in APP_PATHS if p.is_dir()), None) or install_app(version("kibo"))
     if found:
         return subprocess.run(["open", str(found)]).returncode
-    _say("Kibo.app no está instalada todavía. Abro la interfaz en el navegador; Ctrl+C aquí para cerrarla.")
+    _say("Abro la interfaz en el navegador; Ctrl+C aquí para cerrarla.")
     return serve(args, open_browser=True)
 
 
