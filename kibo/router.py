@@ -18,6 +18,8 @@ def fold(text: str) -> str:
 
 
 SKILLS = [  # (skill file, trigger words) — first match wins
+    ("save-chat", ["guarda este chat", "guarda el chat", "guardar este chat", "guarda esta conversacion",
+                   "guarda la conversacion", "guarda en memoria este chat", "save this chat", "save the chat"]),
     ("daily-close", ["cierra el dia", "cerrar el dia", "close the day", "cierre del dia"]),
     ("weekly-reflect", ["reflexiona", "reflect", "revision semanal", "repaso semanal"]),
     ("ingest-source", ["ingiere", "ingesta", "ingest", "procesa la fuente", "procesa el archivo", "procesa raw"]),
@@ -68,6 +70,7 @@ CURRENT_RE = re.compile(
 # «busca en internet», «search the web», «look it up online»: the owner asked for the web.
 EXPLICIT_WEB = re.compile(r"\b(internet|la web|en la red|online|on-line|google\w*|googl[eé]a\w*|the web|web search|"
                           r"navega\w*|browse)\b", re.I)
+LINK_RE = re.compile(r"https?://[^\s<>\"'»)\]]+")  # a link the owner pasted: read that page, don't search
 NO_WEB_RE = re.compile(r"\b(sin (buscar|internet|mirar en internet|conexi[oó]n)|no (busques|mires|uses) (en )?"
                        r"(internet|la web)|without (searching|the internet|internet)|(don'?t|do not) search)\b", re.I)
 NO_VAULT_RE = re.compile(r"\bsin (mirar|entrar|usar|consultar|buscar|leer|tirar|acceder|abrir)\b[^.?!]{0,30}?"
@@ -169,6 +172,8 @@ def wants_web(text: str) -> str:
     «en la actualidad», «in the recent week», «search on internet»). Without that model, only the first two."""
     if NO_WEB_RE.search(text):
         return ""
+    if LINK_RE.search(text):
+        return "has pegado un enlace"
     if EXPLICIT_WEB.search(text):
         return "lo has pedido"
     if CURRENT_RE.search(text):

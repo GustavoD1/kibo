@@ -36,3 +36,17 @@
   .speak-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .banner { padding: 8px 16px; color: var(--red-text); background: color-mix(in srgb, var(--red) 12%, transparent); border-bottom: 1px solid var(--red); font-size: 13px; }
+.ci { position: relative; }
+.ci .it { padding-right: 30px; }
+.side .cm-b { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; border: 0; background: none; color: var(--dim); border-radius: 5px; padding: 3px; opacity: 0; }
+.ci:hover .cm-b, .ci:focus-within .cm-b, .cm-b[aria-expanded="true"], .it[aria-current="page"] + .cm-b { opacity: 1; }
+.side .cm-b:hover, .side .cm-b[aria-expanded="true"] { color: var(--txt); background: color-mix(in srgb, var(--txt) 10%, transparent); }
+.cm-b:focus-visible { outline: 2px solid var(--jade); opacity: 1; }
+.cm-m { position: fixed; z-index: 40; width: 180px; padding: 4px; background: var(--surface); border: 1px solid var(--line2); border-radius: 9px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); }
+.cm-m button { display: block; width: 100%; border: 0; background: none; padding: 6px 9px; border-radius: 6px; text-align: left; color: var(--txt); }
+.cm-m button:hover, .cm-m button:focus-visible { outline: none; background: color-mix(in srgb, var(--txt) 9%, transparent); }
+.cm-m .danger { color: var(--red-text); }
+.side .arch { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; margin: 14px 8px 4px; font-size: 12px; color: var(--dim); }
+.arch .icon { width: 13px; height: 13px; transition: transform 0.15s; }
+.arch[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+.side-err { margin: 6px 8px; font-size: 12px; color: var(--red-text); }

@@ -30,7 +30,7 @@ TOOLS_DIR = Path(__file__).resolve().parent
 
 class ToolFailure(ToolError):
     """Reported to the agent as a failed tool call (isError), never as a success."""
-LISTABLE = ("wiki", "raw/inbox", "raw/dictations", "raw/clips", "raw/research", "diario", "propuestas")
+LISTABLE = ("wiki", "raw/inbox", "raw/dictations", "raw/clips", "raw/research", "raw/chats", "diario", "propuestas")
 
 server = MCPServer(
     name="kibo-vault",

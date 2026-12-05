@@ -28,7 +28,7 @@ EMBED_MODEL = "mlx-community/embeddinggemma-300m-8bit"
 INDEX_DIR = VAULT / ".kibo"
 VEC_FILE = INDEX_DIR / "index.npy"
 META_FILE = INDEX_DIR / "index.json"
-ROOTS = ("wiki/", "raw/inbox/", "raw/dictations/", "raw/clips/", "raw/research/", "diario/", "propuestas/")
+ROOTS = ("wiki/", "raw/inbox/", "raw/dictations/", "raw/clips/", "raw/research/", "raw/chats/", "diario/", "propuestas/")
 CHUNK_CHARS = 1200
 FRONTMATTER_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.DOTALL)
 

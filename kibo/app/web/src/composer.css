@@ -24,3 +24,6 @@
 .slash-opt[aria-selected="true"] { background: color-mix(in srgb, var(--txt) 10%, transparent); }
 .slash-name { color: var(--txt); }
 .slash-kind { margin-left: auto; font-size: 11.5px; color: var(--jade); }
+.meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; margin-right: 2px; }
+.meter i { width: 3px; border-radius: 1px; background: var(--dim); transition: height 0.12s; }
+.meter i.on { background: var(--jade); }

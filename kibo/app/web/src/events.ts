@@ -19,6 +19,7 @@ export type KiboEvent = Base &
       }
     | { type: "changes"; changes: string[] }
     | { type: "voice_text"; text: string }
+    | { type: "voice_level"; level: number; spoke: boolean }
     | { type: "done"; stopped: boolean }
   );
 

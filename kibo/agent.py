@@ -70,10 +70,12 @@ class Session:
     core_msgs: list | None = None     # last folder run incl. what it read, so follow-ups see the same files
     last_web: bool = False            # the last answer used the internet: a short follow-up searches again
     images: list = field(default_factory=list)  # paths of the last image turn: follow-ups see them again
+    log: list = field(default_factory=list)     # every turn, unclipped: what «guarda este chat» copies
 
     def remember(self, question: str, answer: str | None) -> None:
         if answer:
             self.turns = (self.turns + [(question.strip(), _clip(answer.strip(), TURN_CHARS))])[-TURNS:]
+            self.log.append((question.strip(), answer.strip()))
 
     def recent(self, chars: int = HISTORY_CHARS) -> list[tuple[str, str]]:
         out, used = [], 0

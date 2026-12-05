@@ -30,6 +30,7 @@ class Chat:
     folder: str | None = None
     messages: list[dict] = field(default_factory=list)
     turns: list[list[str]] = field(default_factory=list)
+    archived: bool = False
 
 
 def _check_mode(mode: str) -> None:
@@ -55,13 +56,14 @@ def new(mode: str, folder: str | None = None) -> Chat:
     return Chat(uuid.uuid4().hex[:12], mode, DEFAULT_TITLE, now, now, folder)
 
 
-def save(chat: Chat) -> None:
+def save(chat: Chat, touch: bool = True) -> None:
     _check_id(chat.id)
     _check_mode(chat.mode)
     if chat.title == DEFAULT_TITLE:
         first = next((m["text"] for m in chat.messages if m.get("role") == "user"), "")
         chat.title = first.strip()[:60] or DEFAULT_TITLE
-    chat.updated = time.time()
+    if touch:
+        chat.updated = time.time()
     _write(ROOT / chat.mode / f"{chat.id}.json", json.dumps(asdict(chat), ensure_ascii=False).encode())
 
 
@@ -83,16 +85,32 @@ def load(chat_id: str) -> Chat:
         raise KeyError(chat_id) from None
 
 
-def list_chats(mode: str) -> list[dict]:
+def list_chats(mode: str, archived: bool = False) -> list[dict]:
     _check_mode(mode)
     out = []
     for p in (ROOT / mode).glob("*.json"):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
-            out.append({k: d[k] for k in ("id", "title", "updated", "folder")})
+            if bool(d.get("archived")) != archived:
+                continue
+            out.append({k: d[k] for k in ("id", "title", "updated", "folder")} | {"archived": archived})
         except (OSError, ValueError, KeyError, TypeError):
             log.warning("chat corrupto, se omite: %s", p)
     return sorted(out, key=lambda c: c["updated"], reverse=True)
+
+
+def update(chat_id: str, title: str | None = None, archived: bool | None = None) -> Chat:
+    """Rename and/or (un)archive. Keeps `updated`, so the chat stays in its date group."""
+    chat = load(chat_id)
+    if title is not None:
+        title = " ".join(title.split())
+        if not 0 < len(title) <= 120:
+            raise ValueError("El título debe tener entre 1 y 120 caracteres")
+        chat.title = title
+    if archived is not None:
+        chat.archived = archived
+    save(chat, touch=False)
+    return chat
 
 
 def delete(chat_id: str) -> None:

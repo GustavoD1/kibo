@@ -25,7 +25,7 @@ import sys
 from . import agent, delegate, executors, lang, memory, npu, planner, plans, server, ui
 from . import skills as skills_mod
 from .config import TOOLS_DIR, PROFILES, SAFETY_GB, VAULT
-from .router import NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
+from .router import LINK_RE, NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
 
 sys.path.insert(0, str(TOOLS_DIR))
 
@@ -107,6 +107,27 @@ def offer_delegation(text: str, kind: str, session: agent.Session | None = None)
 def _same_skill(a, b) -> bool:
     keys = {"tools", "steps", "never", "inputs", "output", "summary", "keywords", "trigger", "title"}
     return a.model_dump(include=keys) == b.model_dump(include=keys)
+
+
+def save_chat_flow(text: str, session: agent.Session) -> str | None:
+    """«Guarda este chat en memoria»: raw/chats/ copy + wiki draft that cites it (sistema/skills/save-chat.md)."""
+    from . import savechat
+    try:
+        with ui.thinking("Guardando el chat en tu memoria…"):
+            raw, wiki, err = savechat.save(session.log)
+    except ValueError as exc:
+        ui.warn(f"No lo guardo: {exc}.")
+        return None
+    if wiki:
+        agent.log(text, f"Saved chat to {raw} and drafted {wiki}", ["save_chat", "write_wiki"])
+        out = (f"Guardado en tu memoria: la conversación en {raw} y un borrador en {wiki} con lo decidido y lo "
+               "pendiente. En un chat nuevo, «retoma lo de …» lo encuentra.")
+        ui.ok(out)
+        return out
+    agent.log(text, f"Saved chat to {raw}; wiki draft failed: {err}", ["save_chat"], "partial")
+    ui.warn(f"He copiado la conversación en {raw}, pero no he podido escribir el borrador en wiki/ ({err}). "
+            "Pídeme «ingiere " + raw + "» más tarde.")
+    return None
 
 
 def create_skill_flow(text: str) -> None:
@@ -490,6 +511,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if r.skill == "create-skill":
         create_skill_flow(text)
         return None
+    if r.skill == "save-chat":
+        return save_chat_flow(text, session)
     ext = executors.get(forced)
     from . import core
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
@@ -515,14 +538,18 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
                                       session.follow_up(text) and not NO_WEB_RE.search(text) else "")
     elif not ext and planner.uses_web(r.skill) and delegate.web_enabled() and not NO_WEB_RE.search(text):
         why_web = f"la skill {r.skill} puede buscar en internet"
+    elif not ext and r.skill == "query-vault" and LINK_RE.search(text):
+        ui.info("Buscar en internet está desactivado en Ajustes: no abro el enlace.")
     session.last_web = bool(why_web)
     if why_web:
         from . import web
-        with ui.thinking("Buscando en internet…"):
+        with ui.thinking("Leyendo el enlace…" if why_web == "has pegado un enlace" else "Buscando en internet…"):
             q0, a0 = session.turns[-1] if session.turns else ("", "")
             r.web = web.context(text, q0, session.follow_up(text), a0)
         if r.web:
             r.reasons.append(f"internet ({why_web}): {len(r.web.urls)} resultados para «{r.web.query}»")
+            if web.last_error:  # a pasted link that could not be read
+                ui.warn(f"No he podido leer {web.last_error}: te lo digo en vez de inventar lo que pone.")
         else:  # never answer a current-events question from memory without saying so
             ui.warn(f"No he podido buscar en internet ({web.last_error}): respondo con lo que sé y puede no "
                     "estar al día. Prueba otra vez o pídeselo a Claude.")
