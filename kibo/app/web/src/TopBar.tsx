@@ -20,7 +20,8 @@ export default function TopBar() {
     api("/api/settings", { method: "POST", body: JSON.stringify(patch) }).catch(() => setCfg(cfg));
   };
   const { loaded, free_gb } = state.status ?? { loaded: null, free_gb: null };
-  const name = loaded?.label ?? loaded?.model?.split("/").pop();
+  // server.json is unvalidated: the model may be missing or not a string
+  const name = loaded?.label ?? (typeof loaded?.model === "string" && loaded.model ? loaded.model.split("/").pop() : undefined);
   return (
     <header className="top">
       <label className="chip">
@@ -30,7 +31,7 @@ export default function TopBar() {
         </select>
         <Icon name="chev" />
       </label>
-      {loaded && <span className="chip j" title={`${name} cargado`}>● {name}<span className="loaded-w"> cargado</span></span>}
+      {name && <span className="chip j" title={`${name} cargado`}>● {name}<span className="loaded-w"> cargado</span></span>}
       {free_gb !== null && <span>{free_gb.toFixed(1).replace(".", ",")} GB libres</span>}
       <div className="sp">
         <button className="speak" aria-label="Leer en voz alta" aria-pressed={cfg?.speak ?? false} onClick={() => save({ speak: !cfg?.speak })}>
