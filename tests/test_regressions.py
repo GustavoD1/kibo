@@ -431,3 +431,29 @@ def test_a_question_starting_with_y_follows_the_previous_one():
     s.turns.append(("¿Quién ganó el último Mundial de fútbol masculino?", "España"))
     assert s.follow_up("¿y quién fue el máximo goleador del torneo?") and s.follow_up("Y cuándo fue la final")
     assert not s.follow_up("Yo quiero saber quién ganó la Liga de 2025 en España")  # «Yo», not «y»
+
+
+def test_core_skips_a_model_that_is_not_downloaded(monkeypatch):
+    # 2026-12-05: the Coder from kibo init was not downloaded; Core picked it and failed «generation thread died».
+    from kibo import config, memory, server
+    from kibo.config import Profile
+    code = Profile("code", "mlx-community/no-descargado", 10, 8192, "")
+    monkeypatch.setitem(config.PROFILES, "code", code)
+    monkeypatch.setattr(memory, "available_gb", lambda: 64.0)
+    monkeypatch.setattr(server, "current", lambda: None)
+    monkeypatch.setattr(server, "downloaded", lambda m: m != code.model)
+    assert core.pick_profile()[0].name != "code"
+    monkeypatch.setattr(server, "downloaded", lambda m: True)
+    assert core.pick_profile()[0].name == "code"
+
+
+def test_chat_does_not_pick_a_model_that_is_not_downloaded(monkeypatch):
+    from kibo import config, memory, server
+    from kibo.config import Profile
+    monkeypatch.setitem(config.PROFILES, "foco", Profile("foco", "mlx-community/no-descargado", 10, 8192, ""))
+    monkeypatch.setattr(agent, "PROFILES", config.PROFILES)
+    monkeypatch.setattr(memory, "available_gb", lambda: 64.0)
+    monkeypatch.setattr(server, "current", lambda: None)
+    monkeypatch.setattr(server, "downloaded", lambda m: m != "mlx-community/no-descargado")
+    c = agent.choose_profile(router.Route(skill="query-vault", weight="complex", delegate=False, reasons=[]))
+    assert c.profile.name == config.DEFAULT_PROFILE and "no está descargado" in c.note
