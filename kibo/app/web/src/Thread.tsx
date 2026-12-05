@@ -10,14 +10,19 @@ export default function Thread() {
   const chat = state.currentChat;
   const [notice, setNotice] = useState(false);
   const was = useRef(false);
+  const cur = useRef(chat?.id);
+  cur.current = chat?.id;
   useEffect(() => {
     if (!chat?.messages.length) return;
     api<{ notice_due: boolean }>("/api/chats-usage").then((u) => setNotice(u.notice_due)).catch(() => {});
   }, [chat?.id, !!chat?.messages.length]);
   // When a turn finishes the server has saved it: reload the chat so history replaces the live view.
   useEffect(() => {
-    if (was.current && !state.turn.running && chat) {
-      api<Chat>(`/api/chats/${chat.id}`).then((c) => dispatch({ type: "chat", chat: c })).catch(() => {});
+    const id = state.turn.chat ?? chat?.id;
+    if (was.current && !state.turn.running && id) {
+      api<Chat>(`/api/chats/${id}`)
+        .then((c) => { if (cur.current === id) dispatch({ type: "chat", chat: c }); dispatch({ type: "turn_clear" }); })
+        .catch(() => {});
     }
     was.current = state.turn.running;
   }, [state.turn.running]);

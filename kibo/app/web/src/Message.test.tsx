@@ -31,4 +31,9 @@ describe("Message", () => {
     await waitFor(() => expect(screen.getByText("No se pudo").className).toContain("err"));
     expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: "más corto", sentiment: "mal", index: 3 });
   });
+  it("opens links in a new tab and drops images", () => {
+    render(<Message msg={{ role: "kibo", text: "[uno](https://a.org) ![x](https://e.org/i.png)" }} chatId="c" index={1} />);
+    expect(screen.getByRole("link", { name: "uno" }).getAttribute("target")).toBe("_blank");
+    expect(document.querySelector(".md img")).toBeNull();
+  });
 });

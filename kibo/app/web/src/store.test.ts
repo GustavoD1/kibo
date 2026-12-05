@@ -37,4 +37,12 @@ describe("reduce", () => {
     expect(s.turn.running).toBe(false);
     expect(s.turn.events).toHaveLength(2);
   });
+  it("keeps the chat id of the turn and clears its events on turn_clear", () => {
+    let s = reduce(initial, { type: "turn", id: "t1", chat: "c1" });
+    expect(s.turn.chat).toBe("c1");
+    s = reduce(s, { type: "event", event: { seq: 1, turn: "t1", type: "say", text: "hi" } });
+    s = reduce(s, { type: "turn_clear" });
+    expect(s.turn.events).toEqual([]);
+    expect(s.turn.chat).toBe("c1");
+  });
 });

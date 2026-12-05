@@ -71,7 +71,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   const photo = typeof m.extra === "string" && /foto/i.test(m.extra);
   return (
     <div className="msg kibo">
-      <div className="md"><Markdown remarkPlugins={[remarkGfm]}>{msg.text}</Markdown></div>
+      <div className="md"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={{ a: ({ node, ...p }) => <a {...p} target="_blank" rel="noreferrer" /> }}>{msg.text}</Markdown></div>
       {(notes.length > 0 || links.length > 0) && (
         <div className="srcs">
           {notes.map((s) => <span key={s} className="nchip"><Icon name="note" />{base(s)}</span>)}
@@ -82,8 +82,10 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
       <div className="metaline">
         {meta && <span>{meta}</span>}
         {photo && <span className="pm"><Icon name="photo" label="Con foto" size={14} /></span>}
-        <button aria-label="Me gusta" aria-pressed={fb === "bien"} onClick={() => setFb(fb === "bien" ? null : "bien")}><Icon name="good" /></button>
-        <button aria-label="No me gusta" aria-pressed={fb === "mal"} onClick={() => setFb(fb === "mal" ? null : "mal")}><Icon name="bad" /></button>
+        {index > 0 && <>
+          <button aria-label="Me gusta" aria-pressed={fb === "bien"} onClick={() => setFb(fb === "bien" ? null : "bien")}><Icon name="good" /></button>
+          <button aria-label="No me gusta" aria-pressed={fb === "mal"} onClick={() => setFb(fb === "mal" ? null : "mal")}><Icon name="bad" /></button>
+        </>}
         <button aria-label="Copiar" onClick={() => navigator.clipboard.writeText(msg.text)}><Icon name="copy" /> Copiar</button>
       </div>
       {fb && <Feedback key={fb} chatId={chatId} index={index} sentiment={fb} onDone={() => setFb(null)} />}

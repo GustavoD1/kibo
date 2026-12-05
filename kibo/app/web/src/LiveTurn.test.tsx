@@ -23,4 +23,30 @@ describe("LiveTurn", () => {
     expect(screen.queryByText("¿Seguro?")).toBeNull();
     expect(screen.getByText("libre")).toBeTruthy(); // composer (T6) enables on !running
   });
+
+  const host = (chatId = "c", events: any[] = [], running = true, chat: string | null = "c") =>
+    render(
+      <KiboContext.Provider value={{ state: { ...initial, turn: { id: "t", chat, events: events.map((e, i) => ({ seq: i + 1, turn: "t", ...e })), running } }, dispatch: () => {} }}>
+        <LiveTurn chatId={chatId} />
+      </KiboContext.Provider>,
+    );
+  const ribbons = () => document.querySelectorAll(".ribbon").length;
+  const ans = { type: "answer", text: "Respuesta final", meta: {}, sources: [], urls: [], warnings: [] };
+
+  it("shows one ribbon for several thinkings and none after thinking_end", () => {
+    host("c", [{ type: "thinking", text: "a" }, { type: "thinking", text: "b" }]);
+    expect(ribbons()).toBe(1);
+    cleanup();
+    host("c", [{ type: "thinking", text: "a" }, { type: "thinking_end" }]);
+    expect(ribbons()).toBe(0);
+  });
+  it("keeps the answer after done, without feedback buttons", () => {
+    host("c", [ans, { type: "done", stopped: false }], false);
+    expect(screen.getByText("Respuesta final")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Me gusta" })).toBeNull();
+  });
+  it("renders nothing in another chat", () => {
+    host("otro", [{ type: "say", text: "hola" }], true, "c");
+    expect(screen.queryByText("hola")).toBeNull();
+  });
 });
