@@ -422,3 +422,12 @@ def test_compare_with_a_missing_adapter_says_so_without_loading_a_model(monkeypa
     from kibo import finetune
     monkeypatch.setattr(finetune.server, "stop", lambda: pytest.fail("stopped the model server"))
     assert finetune.compare("/no/existe")["status"] == "adapter not found"
+
+
+def test_a_question_starting_with_y_follows_the_previous_one():
+    # 2026-12-05 in the app: after the 2026 World Cup, «¿y quién fue el máximo goleador?» searched the all-time one.
+    s = agent.Session()
+    assert not s.follow_up("¿y quién fue el máximo goleador?")  # nothing to follow yet
+    s.turns.append(("¿Quién ganó el último Mundial de fútbol masculino?", "España"))
+    assert s.follow_up("¿y quién fue el máximo goleador del torneo?") and s.follow_up("Y cuándo fue la final")
+    assert not s.follow_up("Yo quiero saber quién ganó la Liga de 2025 en España")  # «Yo», not «y»
