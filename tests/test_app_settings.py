@@ -76,7 +76,7 @@ def test_update_runs_uv(client, monkeypatch):
     r = client.post("/api/update", headers=H, json={"version": "0.3.0"})
     assert r.json() == {"ok": True, "message": "done"}
     assert seen[0][0] == ["/x/uv", "tool", "install", "--python", "3.13", "--force",
-                          "git+https://github.com/GustavoD1/kibo@v0.3.0"]
+                          "https://github.com/GustavoD1/kibo/releases/download/v0.3.0/kibo-0.3.0-py3-none-any.whl"]
     assert seen[0][1]["timeout"] == 600
 
 

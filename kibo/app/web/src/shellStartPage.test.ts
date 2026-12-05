@@ -32,7 +32,7 @@ test("a new Mac: welcome, steps, vault folder refused, failed step retried, then
           }
           return a!.step === "models" && modelTries++ === 0 ? 1 : 0;
         }
-        if (cmd === "start") return { url: "#interfaz", version: starts++ ? "0.3.0" : "0.2.0" };
+        if (cmd === "start") return { url: "#interfaz", version: starts++ ? "0.3.0" : "0.4.0" };
         return null;
       },
     },
@@ -59,8 +59,8 @@ test("a new Mac: welcome, steps, vault folder refused, failed step retried, then
   expect(el("line").textContent).toContain("models 40%");
   el("retry").click();
 
-  await until(() => visible().join() === "ask");  // Core 0.2.0 under app 0.3.0
-  expect(el("ask-text").textContent).toContain("0.2.0");
+  await until(() => visible().join() === "ask");  // Core 0.4.0 over app 0.3.0: asks before going back
+  expect(el("ask-text").textContent).toContain("0.4.0");
   el("yes").click();
   await until(() => location.hash === "#interfaz");
   expect(calls).toEqual([
@@ -68,4 +68,28 @@ test("a new Mac: welcome, steps, vault folder refused, failed step retried, then
     "run_step:vault:/Users/x/Notas", "run_step:models", "run_step:models", "run_step:test",
     "start", "stop", "run_step:kibo", "start",
   ]);
+});
+
+test("the app was just updated: an older Kibo Core is brought up to the app's version without asking", async () => {
+  const calls: string[] = [];
+  let starts = 0;
+  (window as unknown as { __TAURI__: unknown }).__TAURI__ = {
+    core: {
+      invoke: async (cmd: string, a?: { step?: string }) => {
+        calls.push(a?.step ? `${cmd}:${a.step}` : cmd);
+        if (cmd === "setup_state")
+          return { app_version: "0.10.0", home: "/Users/x", uv: true, kibo: true, vault: "/Users/x/v", editable: false };
+        if (cmd === "start") return { url: "#actualizada", version: starts++ ? "0.10.0" : "0.9.0" };
+        return cmd === "run_step" ? 0 : null;
+      },
+    },
+    event: { listen: async () => {} },
+    dialog: { open: async () => null },
+    updater: { check: async () => null },
+    process: { relaunch: async () => {} },
+  };
+  document.documentElement.innerHTML = page.replace(/<script>[\s\S]*<\/script>/, "");
+  new Function(page.match(/<script>([\s\S]*)<\/script>/)![1])();
+  await until(() => location.hash === "#actualizada");
+  expect(calls).toEqual(["setup_state", "start", "stop", "run_step:kibo", "start"]);
 });

@@ -145,15 +145,22 @@ async function update() {
   } catch (e) { $("line").textContent = `No se pudo actualizar: ${e}`; await new Promise(r => setTimeout(r, 3000)); }
 }
 
+const older = (a, b) => {  // "0.3.0" < "0.10.0"
+  const [x, y] = [a, b].map(v => v.split(".").map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+};
+
 async function main() {
   const s = await invoke("setup_state");
   if (!s.editable) await update();
   if (!s.uv || !s.kibo || !s.vault) await welcome(s);
   show("boot");
   let r = await invoke("start");  // on failure the shell shows the error sheet and quits
+  // Core older than the app = the app was just updated: bring Core up without asking. Newer Core: ask first.
   if (!s.editable && r.version && r.version !== s.app_version
-      && await ask(`Kibo Core está en la versión ${r.version} y la app en la ${s.app_version}. ¿Instalo Kibo Core ${s.app_version} para igualarlas?`,
-                   "Igualar", "Ahora no")) {
+      && (older(r.version, s.app_version) || await ask(`Kibo Core está en la versión ${r.version} y la app en la ${s.app_version}. ¿Instalo Kibo Core ${s.app_version} para igualarlas?`,
+                   "Igualar", "Ahora no"))) {
     await invoke("stop");
     await runSteps(["kibo"]);
     show("boot");
