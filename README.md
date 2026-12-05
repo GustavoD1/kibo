@@ -269,6 +269,12 @@ What the interface has:
 
 - **Chat:** answers with the model, time, sources and 👍/👎 feedback; photos and files attached with the clip or by
   dragging them in; dictation; `/` opens the command menu; Parar stops a turn.
+- **Each chat's «⋯» menu:** Renombrar, Archivar (archived chats move to «Archivados», where you can bring them
+  back), Guardar en memoria and Eliminar. «Guardar en memoria» (or saying «guarda este chat en memoria») copies the
+  conversation to `raw/chats/` once and writes a draft in `wiki/syntheses/` with what was decided and what is pending,
+  so «retoma lo de …» in a new chat finds it.
+- **Links:** paste a link and, with web search on, Kibo reads that page and cites it. A page it cannot read (no
+  answer, not text, needs JavaScript) is said, not invented.
 - **Core:** a session on a folder (typed, or picked with «Elegir…» in the app), its file tree, each proposed change as a card with Aplicar, Rechazar
   and Aplicar todos, «Deshacer último cambio» and Plan.
 - **Skills, Planes and Propuestas:** install or discard the skills Kibo proposes, add your own (by hand or with
