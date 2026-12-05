@@ -41,7 +41,7 @@ def write_raw(turns: list[tuple[str, str]], day: str | None = None) -> str:
     secret = find_secret(body)
     if secret:
         raise ValueError(f"el chat contiene algo que parece un secreto ({secret}); no lo copio al vault")
-    first = turns[0][0].strip()
+    first = (turns[0][0].strip().splitlines() or ["chat"])[0]
     stem = f"{day}-{slugify(first, 50)}"
     folder = VAULT / RAW
     folder.mkdir(parents=True, exist_ok=True)
