@@ -46,7 +46,7 @@
 .cm-m button { display: block; width: 100%; border: 0; background: none; padding: 6px 9px; border-radius: 6px; text-align: left; color: var(--txt); }
 .cm-m button:hover, .cm-m button:focus-visible { outline: none; background: color-mix(in srgb, var(--txt) 9%, transparent); }
 .cm-m .danger { color: var(--red-text); }
-.side .arch { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 0; margin: 14px 8px 4px; font-size: 12px; color: var(--dim); }
+.side .arch { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; margin: 14px 8px 4px; font-size: 12px; color: var(--dim); }
 .arch .icon { width: 13px; height: 13px; transition: transform 0.15s; }
 .arch[aria-expanded="false"] .icon { transform: rotate(-90deg); }
 .side-err { margin: 6px 8px; font-size: 12px; color: var(--red-text); }
