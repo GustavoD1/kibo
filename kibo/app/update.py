@@ -13,6 +13,11 @@ from pathlib import Path
 RELEASES = "https://api.github.com/repos/GustavoD1/kibo/releases/latest"
 
 
+def wheel(version: str) -> str:
+    """Kibo Core's wheel in the release of `version` (the shell installs the same one, `core_spec` in main.rs)."""
+    return f"https://github.com/GustavoD1/kibo/releases/download/v{version}/kibo-{version}-py3-none-any.whl"
+
+
 def write_web(enabled: bool, path: Path) -> None:
     """Set `enabled` inside [web], leaving every other line and comment as it was. Atomic; refuses a bad result."""
     text = path.read_text(encoding="utf-8") if path.exists() else ""
