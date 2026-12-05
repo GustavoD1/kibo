@@ -4,7 +4,7 @@
 .cbar { display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--line2); border-radius: 14px; padding: 6px; }
 .cbar textarea { flex: 1; resize: none; border: 0; background: none; color: var(--txt); font: inherit; padding: 6px 4px; max-height: 160px; field-sizing: content; }
 .cbar textarea:focus-visible { outline: none; }
-.cbar:focus-within { border-color: var(--jade-ink); }
+.cbar:focus-within { outline: 2px solid var(--jade); outline-offset: 1px; border-color: var(--jade); }
 .cbtn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--soft); cursor: pointer; }
 .cbtn:hover:not(:disabled) { color: var(--txt); background: color-mix(in srgb, var(--txt) 8%, transparent); }
 .cbtn:disabled { opacity: 0.4; cursor: default; }

@@ -38,6 +38,7 @@ export default function Composer({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<string>();
   const [drag, setDrag] = useState(false);
   const seq = useRef(0);
+  const busy = useRef(false); // in-flight guard: `running` flips only after the POST returns
   const applied = useRef("");
   const box = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -83,32 +84,44 @@ export default function Composer({ children }: { children: ReactNode }) {
   async function send() {
     const body = text.trim();
     const ready = chips.filter((c) => c.status === "ok");
-    if (running || blocked || chips.some((c) => c.status === "up") || (!body && !ready.length)) return;
+    if (busy.current || running || blocked || chips.some((c) => c.status === "up") || (!body && !ready.length)) return;
+    busy.current = true;
     setError("");
     try {
       const id = await ensureChat();
-      const r = await api<{ turn: string }>(`/api/chats/${id}/messages`, { method: "POST", body: JSON.stringify({ text: body, files: ready.map((c) => c.stored) }) });
+      const names = ready.map((c) => c.stored!);
+      const r = await api<{ turn: string }>(`/api/chats/${id}/messages`, { method: "POST", body: JSON.stringify({ text: body, files: names }) });
+      dispatch({ type: "sent", chat: id, text: body, files: names });
       dispatch({ type: "turn", id: r.turn, chat: id });
-      setText(""); setChips((cs) => cs.filter((c) => c.status === "err"));
-    } catch (e) { setError(msg(e)); }
+      const gone = new Set(ready.map((c) => c.id));
+      setText(""); setChips((cs) => cs.filter((c) => !gone.has(c.id)));
+    } catch (e) { setError(msg(e)); } finally { busy.current = false; }
   }
 
   async function mic() {
-    if (blocked || running) return;
+    if (busy.current || blocked || running) return;
+    busy.current = true;
     setError("");
     try {
       const id = await ensureChat();
       const r = await api<{ turn: string }>("/api/voice", { method: "POST", body: JSON.stringify({ chat: id }) });
       setRecording(true);
       dispatch({ type: "turn", id: r.turn, chat: id });
-    } catch (e) { setError(msg(e)); }
+    } catch (e) { setError(msg(e)); } finally { busy.current = false; }
   }
 
   const stop = () => api("/api/stop", { method: "POST" }).catch((e) => setError(msg(e)));
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
   };
-  const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); attach([...e.dataTransfer.files]); };
+  // Always cancel the browser default so a stray drop never navigates away from the app.
+  useEffect(() => {
+    const stopNav = (e: Event) => e.preventDefault();
+    window.addEventListener("dragover", stopNav);
+    window.addEventListener("drop", stopNav);
+    return () => { window.removeEventListener("dragover", stopNav); window.removeEventListener("drop", stopNav); };
+  }, []);
+  const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (!blocked) attach([...e.dataTransfer.files]); };
   const pick = (name: string) => { setText(name + " "); setMenuOff(true); box.current?.focus(); };
 
   return (

@@ -93,4 +93,34 @@ describe("Composer", () => {
     expect(screen.getByText("Elige una carpeta para empezar")).toBeTruthy();
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).disabled).toBe(true);
   });
+
+  it("two quick Enters post once and a chip added mid-send survives", async () => {
+    let release: () => void = () => {};
+    const f = vi.mocked(fetch);
+    f.mockImplementation(async (url: any, init?: any) => {
+      calls.push({ url, init });
+      if (String(url).endsWith("/messages")) await new Promise<void>((r) => (release = r));
+      return new Response(JSON.stringify(String(url).endsWith("/messages") ? { turn: "t9" } : []), { status: 200 });
+    });
+    show();
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "hola" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    attach("tarde.txt");
+    await waitFor(() => expect(xhrs.length).toBe(1));
+    await act(async () => xhrs[0].finish(200, { name: "tarde.txt" }));
+    await act(async () => release());
+    await waitFor(() => expect(dispatched).toContainEqual({ type: "turn", id: "t9", chat: "c1" }));
+    expect(calls.filter((c) => String(c.url).endsWith("/messages")).length).toBe(1);
+    expect(dispatched).toContainEqual({ type: "sent", chat: "c1", text: "hola", files: [] });
+    expect(screen.getByText("tarde.txt")).toBeTruthy();
+  });
+
+  it("cancels the browser default on stray drops", () => {
+    show();
+    const ev = new Event("drop", { cancelable: true });
+    window.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+  });
 });
