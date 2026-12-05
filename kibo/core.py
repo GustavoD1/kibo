@@ -1008,7 +1008,7 @@ NUDGE_WRITE = ("No has llamado a ninguna herramienta de escritura, así que no s
                "dijo qué poner) y luego resume en una línea lo que propones.")
 
 
-def outcome_note(written: list[str], refused: list[str]) -> str:
+def outcome_note(written: list[str], refused: list[str], root: str) -> str:
     """What the owner accepted or refused after the last answer, told to the model at the start of the next
     message (on 2026-12-03 it answered «aún no ha sido creado» about a file the owner had already accepted).
     It goes in the owner's turn, never in the model's own answer: there, Gemma copied it and announced a «sí» the
@@ -1016,11 +1016,12 @@ def outcome_note(written: list[str], refused: list[str]) -> str:
     names = {"+": "creado", "~": "cambiado", "-": "borrado"}
     parts = []
     if written:
-        parts.append("el owner dijo sí y ya está hecho de verdad: " + ", ".join(f"{d[1:]} ({names[d[0]]})"
-                                                                              for d in written))
+        parts.append("el owner dijo sí y ya está hecho de verdad, sin ningún error: " + ", ".join(
+            f"{d[1:]} ({names[d[0]]})" for d in written) + f", en la carpeta {root}")
     if refused:
         parts.append("dijo no y no se ha tocado: " + ", ".join(refused))
-    return f"(Nota de Kibo sobre tu respuesta anterior: {'; '.join(parts)}.)\n\n" if parts else ""
+    return (f"(Nota de Kibo, no la escribe el owner, sobre tu respuesta anterior: {'; '.join(parts)}.)\n\n"
+            if parts else "")
 
 
 PAST = {"creado": "crear", "guardado": "guardar", "borrado": "borrar", "eliminado": "eliminar",
@@ -1113,7 +1114,7 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
     msgs = res.all_messages()
     if _chars(msgs) > HISTORY_CHARS:
         msgs = res.new_messages()
-    folder.note = outcome_note(written, [r for r in proposed if r not in {d[1:] for d in written}])
+    folder.note = outcome_note(written, [r for r in proposed if r not in {d[1:] for d in written}], str(folder.ws.root))
     session.core_msgs = msgs if _chars(msgs) <= HISTORY_CHARS else None
     kagent.log(f"[core:{name}] {text}", f"Answered in Kibo Core ({profile.name})"
                + (f"; wrote {', '.join(written)} with the owner's yes" if written else ""),
