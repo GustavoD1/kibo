@@ -91,3 +91,22 @@ def test_stop_mine_if_idle_while_this_process_holds_the_lock(tmp_path, monkeypat
     with server.model_lock():  # the app's own turn is still generating
         server.stop_mine_if_idle()
     assert calls == [True]
+
+
+def test_parar_does_not_cut_another_kibos_answer(tmp_path, monkeypatch):
+    # 2026-12-05: `kibo --parar` unloaded the model in the middle of live_edits.
+    monkeypatch.setattr(server, "STATE_DIR", tmp_path)
+    stopped = []
+    monkeypatch.setattr(server, "stop", lambda only_mine=False: stopped.append(1))
+    ready = tmp_path / "ready"
+    child = subprocess.Popen([sys.executable, "-c", CHILD, str(tmp_path / "model.lock"), str(ready)])
+    try:
+        deadline = time.time() + 5
+        while not ready.exists():
+            assert time.time() < deadline and child.poll() is None, "child never took the lock"
+            time.sleep(0.01)
+        assert server.stop_if_free() is False and stopped == []
+    finally:
+        child.kill()
+        child.wait()
+    assert server.stop_if_free() is True and stopped == [1]

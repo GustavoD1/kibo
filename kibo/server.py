@@ -112,6 +112,18 @@ def stop_mine_if_idle() -> None:
         stop(only_mine=True)  # while holding the lock, so no other Kibo starts using it meanwhile
 
 
+def stop_if_free() -> bool:
+    """`kibo --parar`: stop the model unless another Kibo is answering with it (holds the model lock)."""
+    STATE_DIR.mkdir(exist_ok=True)
+    with open(STATE_DIR / "model.lock", "w") as f:  # closing releases the flock
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        stop()  # while holding the lock, so no other Kibo starts using it meanwhile
+        return True
+
+
 def stop(only_mine: bool = False) -> None:
     cur = current()
     if only_mine and (cur or {}).get("owner") != os.getpid():
