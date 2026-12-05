@@ -109,6 +109,27 @@ def _same_skill(a, b) -> bool:
     return a.model_dump(include=keys) == b.model_dump(include=keys)
 
 
+def save_chat_flow(text: str, session: agent.Session) -> str | None:
+    """«Guarda este chat en memoria»: raw/chats/ copy + wiki draft that cites it (sistema/skills/save-chat.md)."""
+    from . import savechat
+    try:
+        with ui.thinking("Guardando el chat en tu memoria…"):
+            raw, wiki, err = savechat.save(session.log)
+    except ValueError as exc:
+        ui.warn(f"No lo guardo: {exc}.")
+        return None
+    if wiki:
+        agent.log(text, f"Saved chat to {raw} and drafted {wiki}", ["save_chat", "write_wiki"])
+        out = (f"Guardado en tu memoria: la conversación en {raw} y un borrador en {wiki} con lo decidido y lo "
+               "pendiente. En un chat nuevo, «retoma lo de …» lo encuentra.")
+        ui.ok(out)
+        return out
+    agent.log(text, f"Saved chat to {raw}; wiki draft failed: {err}", ["save_chat"], "partial")
+    ui.warn(f"He copiado la conversación en {raw}, pero no he podido escribir el borrador en wiki/ ({err}). "
+            "Pídeme «ingiere " + raw + "» más tarde.")
+    return None
+
+
 def create_skill_flow(text: str) -> None:
     """Owner asked for a skill: draft → show summary + exact skill.md → save / edit / discard."""
     from . import skills
@@ -490,6 +511,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if r.skill == "create-skill":
         create_skill_flow(text)
         return None
+    if r.skill == "save-chat":
+        return save_chat_flow(text, session)
     ext = executors.get(forced)
     from . import core
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder

@@ -436,3 +436,20 @@ def test_running_reports_turn_and_chat(env, monkeypatch):
     go.set()
     wait()
     assert runner.running() is None
+
+
+def test_reopened_chat_has_the_whole_conversation_for_save_chat(env, monkeypatch):
+    runner, events, wait = env
+    seen = []
+
+    def run_line(text, session, folder, confirm=None):
+        seen.append(list(session.log))
+        return session
+    fake(monkeypatch, run_line)
+    chat = mkchat()
+    chat.messages = [{"role": "user", "text": "a", "files": [], "meta": {}},
+                     {"role": "kibo", "text": "A" * 9000, "files": [], "meta": {}}]
+    chats.save(chat)
+    runner.submit(chat.id, "guarda este chat", [])
+    wait()
+    assert seen == [[("a", "A" * 9000)]]

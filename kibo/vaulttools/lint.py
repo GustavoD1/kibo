@@ -27,7 +27,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 EXCLUDED_DIRS = {"privado", ".obsidian", ".git", ".trash", "__pycache__", "tools", ".kibo", ".venv"}
-RAW_SOURCE_DIRS = ("raw/inbox", "raw/dictations", "raw/clips", "raw/research")
+RAW_SOURCE_DIRS = ("raw/inbox", "raw/dictations", "raw/clips", "raw/research", "raw/chats")
 
 WIKILINK_RE = re.compile(r"\[\[([^\[\]]+?)\]\]")
 FENCED_CODE_RE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1", re.DOTALL | re.MULTILINE)
