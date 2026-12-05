@@ -8,14 +8,16 @@ import { useKibo } from "./store";
 export default function LiveTurn({ chatId }: { chatId: string }) {
   const { state } = useKibo();
   const { events, running } = state.turn;
-  if (!running) return null;
+  if (state.turn.chat && state.turn.chat !== chatId) return null;
   const last = events.filter((e) => e.type === "question").slice(-1)[0];
   const answered = last && events.some((e) => e.seq > last.seq && e.type !== "thinking" && e.type !== "thinking_end");
   return (
     <div className="live" aria-live="polite">
-      {events.map((e) => {
+      {events.map((e, i) => {
+        // After done only the answer stays, until the reloaded chat replaces it.
+        if (!running && e.type !== "answer") return null;
         switch (e.type) {
-          case "thinking": return <div key={e.seq} className="ribbon">{e.text}</div>;
+          case "thinking": return i < events.length - 1 ? null : <div key={e.seq} className="ribbon">{e.text}</div>;
           case "info": case "ok": case "say": return <div key={e.seq} className={`ln ${e.type}`}>{e.text}</div>;
           case "warn": case "error": return <div key={e.seq} className="ln err">{e.text}</div>;
           case "step": return <div key={e.seq} className="ln">{e.i}/{e.n} {e.text}</div>;
@@ -31,9 +33,9 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
           default: return null;
         }
       })}
-      <button className="stopbtn" onClick={() => api("/api/stop", { method: "POST" }).catch(() => {})}>
+      {running && <button className="stopbtn" onClick={() => api("/api/stop", { method: "POST" }).catch(() => {})}>
         <Icon name="stop" size={14} /> Parar
-      </button>
+      </button>}
     </div>
   );
 }

@@ -15,7 +15,7 @@ export type State = {
   chats: Record<Mode, ChatSummary[]>;
   currentChat: Chat | null;
   view: View;
-  turn: { id: string | null; events: KiboEvent[]; running: boolean };
+  turn: { id: string | null; chat: string | null; events: KiboEvent[]; running: boolean };
   status: Status | null;
   pendingProposals: number;
   usageBytes: number;
@@ -25,7 +25,8 @@ export type Action =
   | { type: "chats"; mode: Mode; chats: ChatSummary[] }
   | { type: "chat"; chat: Chat | null }
   | { type: "view"; view: View }
-  | { type: "turn"; id: string }
+  | { type: "turn"; id: string; chat?: string }
+  | { type: "turn_clear" }
   | { type: "event"; event: KiboEvent }
   | { type: "status"; status: Status }
   | { type: "proposals"; count: number }
@@ -33,7 +34,7 @@ export type Action =
 
 export const initial: State = {
   mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat",
-  turn: { id: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0,
+  turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0,
 };
 
 export function reduce(s: State, a: Action): State {
@@ -42,7 +43,8 @@ export function reduce(s: State, a: Action): State {
     case "chats": return { ...s, chats: { ...s.chats, [a.mode]: a.chats } };
     case "chat": return { ...s, currentChat: a.chat, view: "chat" };
     case "view": return { ...s, view: a.view };
-    case "turn": return { ...s, turn: { id: a.id, events: [], running: true } };
+    case "turn": return { ...s, turn: { id: a.id, chat: a.chat ?? null, events: [], running: true } };
+    case "turn_clear": return { ...s, turn: { ...s.turn, events: [] } };
     case "event":
       return { ...s, turn: { ...s.turn, events: [...s.turn.events, a.event], running: a.event.type === "done" ? false : s.turn.running } };
     case "status": return { ...s, status: a.status };
