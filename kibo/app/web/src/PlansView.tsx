@@ -24,7 +24,7 @@ export default function PlansView() {
     <section className="lib" aria-labelledby="lib-t">
       <h1 id="lib-t">Planes</h1>
       {error && <p className="err" role="alert">{error}</p>}
-      {list?.length === 0 && <p className="empty">No hay planes pendientes.</p>}
+      {list?.length === 0 && <p className="empty">No hay planes pendientes. Un plan es un objetivo dividido en pasos que Kibo hace contigo, uno a uno y con tu sí: pídeselo en el chat («planifica …» o «hazme un plan para …») y aparecerá aquí hasta que lo termines.</p>}
       {list?.map((p) => (
         <article key={p.file} className="card">
           <h2>{p.goal}</h2>

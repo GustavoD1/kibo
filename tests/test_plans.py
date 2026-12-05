@@ -26,6 +26,9 @@ def _claude_installed(monkeypatch):
     ("hazme un plan para aprender Rust con claude", "aprender Rust", "claude"),
     ("kibo, prepara un plan de estudio para el examen", "estudio para el examen", None),
     ("ayúdame a planificar el viaje a Japón", "el viaje a Japón", None),
+    ("Generame un plan para publicitar la app Kibo", "publicitar la app Kibo", None),   # 2026-12-05: answered in chat
+    ("créame un plan de marketing para Kibo", "marketing para Kibo", None),
+    ("make a plan to launch Kibo", "launch Kibo", None),
 ])
 def test_plan_requests(q, goal, who):
     assert plans.parse(q) == (goal, who)
