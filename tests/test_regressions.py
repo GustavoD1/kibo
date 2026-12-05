@@ -231,6 +231,17 @@ def test_follow_up_search_is_rewritten_as_a_full_question(monkeypatch):
     assert searched == ["entrenador del Real Madrid"]          # searched «el del Madrid»: AVE trains, Ancelotti
 
 
+def test_follow_up_rewrite_keeps_the_borrowed_topic(monkeypatch):
+    # live_smoke 2026-12-05: the Apple model wrote «GPT-6.2 Astra novedades» (from the answer) and lost «OpenAI».
+    from kibo import npu, web
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: "GPT-6.2 Astra novedades")
+    searched = []
+    monkeypatch.setattr(web, "search", lambda q, n=6, recent=False: (searched.append(q), [])[1])
+    web.context("hablame de cosas mas recientes", "Hablame de algo interesante de OpenAI", follow=True)
+    assert "OpenAI" in searched[0] and "Astra" in searched[0]
+
+
 def test_uncited_web_answer_still_lists_the_pages(capsys):
     ui.answer("Algo de OpenAI.", "foco", 1.0, urls=["https://a.com/x", "https://b.com/y"], extra="🌐 internet")
     out = capsys.readouterr().out
@@ -269,6 +280,13 @@ def test_skills_can_use_the_web():
     d = _draft(tools=["semantic_search", "web_search"], never=["inventar datos"])
     assert not [e for e in skills.validate(d) if "herramientas" in e]
     assert planner.allowed("x", ["web_search"]) is not None
+
+
+def test_skill_errors_name_the_form_fields_not_the_file_sections():
+    from kibo import skills
+    errs = skills.validate(_draft(tools=[], never=[]))
+    assert "elige al menos una herramienta" in errs
+    assert any("límite" in e for e in errs) and not any("Never" in e for e in errs)
 
 
 def test_skill_edit_that_changes_nothing_is_retried_then_reported(monkeypatch):
