@@ -640,3 +640,15 @@ def test_a_document_about_kibo_does_not_search(monkeypatch):
     monkeypatch.setattr(delegate, "web_enabled", lambda: True)
     monkeypatch.setattr(npu, "doc_needs_web", lambda t: True)
     assert core.web_for_document("Créame un Word con las novedades de Kibo", None) == ("", None)
+
+
+@pytest.mark.parametrize("q, yes", [
+    ("Hazme una presentación sobre la historia de Roma", True), ("Créame un Excel para apuntar mis gastos", True),
+    ("hazme un pdf con la receta de la paella", True), ("genera un csv con las capitales de Europa", True),
+    ("escríbeme un markdown con mis tareas", True), ("prepárame un PowerPoint de 5 diapositivas sobre IA", True),
+    ("hazme un documento de texto con un poema", True), ("créame un informe sobre el reciclaje", True),
+    ("hazme un resumen del documento", False), ("¿Puedes generar documentos??", False),
+])
+def test_every_document_type_reaches_the_document_flow(q, yes):
+    """2026-12-05: «no solo Word: los tipos que ya hacía la terminal»."""
+    assert core.wants_write(q) is yes

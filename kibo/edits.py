@@ -630,7 +630,7 @@ def _text_lines(rel: str, data: bytes | None) -> list[str]:
 
 def summary(ch: Change) -> str:
     """One line for a new document's card; its text stays behind «Ver vista previa» (owner, 2026-12-05)."""
-    if not ch.created or ch.deleted or Path(ch.rel).suffix.lower() not in DOC_TYPES:
+    if not ch.created or ch.deleted or Path(ch.rel).suffix.lower() not in DOC_TYPES | {".md", ".csv", ".txt"}:
         return ""
     words = sum(len(ln.split()) for ln in _text_lines(ch.rel, ch.new))
     return f"Documento nuevo · {words} palabras" if words else "Documento nuevo, en blanco"
