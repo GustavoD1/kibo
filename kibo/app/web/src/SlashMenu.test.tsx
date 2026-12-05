@@ -16,7 +16,8 @@ describe("SlashMenu", () => {
   it("filters, Enter picks, Esc closes", async () => {
     const onPick = vi.fn(), onClose = vi.fn();
     render(<SlashMenu query="/pl" core={false} onPick={onPick} onClose={onClose} onActive={() => {}} />);
-    expect(await screen.findByRole("option", { name: /\/plan/ })).toBeTruthy();
+    // up to 5 s: with the whole suite in parallel the first render took over the 1 s default (flaky)
+    expect(await screen.findByRole("option", { name: /\/plan/ }, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /ayuda/ })).toBeNull();
     expect(screen.getByText("Habilidad")).toBeTruthy();
     fireEvent.keyDown(document, { key: "Enter" });
