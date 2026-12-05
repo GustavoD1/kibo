@@ -4,6 +4,7 @@
     kibo setup [--descargar] [--nightly HH:MM | --sin-cierre]   Neural Engine helper, models, nightly close
     kibo tool <name> [args…]       vault tools: search, status, new_note, log_action, lint, eval, index, mcp_server
     kibo serve [--port N]          local API + WebSocket for the desktop app (prints one JSON line: port, token…)
+    kibo app                       open Kibo.app (without it, the same interface in the browser)
     kibo core [carpeta]            Kibo Core on another folder (plain `kibo` uses the current one)
     kibo [--estado | "pregunta" | …]   Kibo Core: the chat, on the current folder if any (see `kibo --help`)
 """
@@ -21,6 +22,7 @@ PKG = Path(__file__).resolve().parent
 TOOLS = PKG / "vaulttools"
 TEMPLATE = PKG / "template"
 LANG_NAMES = {"es": "Spanish", "en": "English"}
+APP_PATHS = (Path("/Applications/Kibo.app"), Path.home() / "Applications" / "Kibo.app")
 
 # Quiet, offline by default: models are downloaded once by `kibo setup --descargar`.
 for _k, _v in {"PYDANTIC_AI_NO_BANNER": "1", "TRANSFORMERS_VERBOSITY": "error",
@@ -118,7 +120,7 @@ def tool(args: list[str]) -> int:
     return subprocess.run([sys.executable, str(TOOLS / f"{args[0]}.py"), *args[1:]]).returncode
 
 
-def serve(args: list[str]) -> int:
+def serve(args: list[str], open_browser: bool = False) -> int:
     """Local API for the desktop app: one JSON line {port, token, version, pid} on stdout, then serve until SIGTERM."""
     import json
     import secrets
@@ -136,8 +138,20 @@ def serve(args: list[str]) -> int:
     token = secrets.token_urlsafe(32)
     app = create_app(token)
     print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)
+    if open_browser:
+        import webbrowser
+        webbrowser.open(f"http://127.0.0.1:{port}/?t={token}")
     uvicorn.Server(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=3)).run(sockets=[sock])
     return 0
+
+
+def app(args: list[str]) -> int:
+    """Open Kibo.app. Without it (the .dmg arrives in the next version), serve the same interface in the browser."""
+    found = next((p for p in APP_PATHS if p.is_dir()), None)
+    if found:
+        return subprocess.run(["open", str(found)]).returncode
+    _say("Kibo.app no está instalada todavía. Abro la interfaz en el navegador; Ctrl+C aquí para cerrarla.")
+    return serve(args, open_browser=True)
 
 
 def setup(args: list[str]) -> int:
@@ -209,6 +223,8 @@ def main() -> int:
             return tool(argv[1:])
         if cmd == "serve":
             return serve(argv[1:])
+        if cmd == "app":
+            return app(argv[1:])
         if cmd == "setup":
             return setup(argv[1:])
         if cmd == "core":
