@@ -151,7 +151,7 @@ def serve(args: list[str], open_browser: bool = False) -> int:
     import json
     import secrets
     import socket
-    from importlib.metadata import version
+    from . import version as kibo_version
 
     import uvicorn
 
@@ -166,7 +166,7 @@ def serve(args: list[str], open_browser: bool = False) -> int:
     if "--exit-with-parent" in args:  # Kibo.app passes it
         import threading
         threading.Thread(target=exit_with_parent, args=(os.getppid(),), daemon=True).start()
-    print(json.dumps({"port": port, "token": token, "version": version("kibo"), "pid": os.getpid()}), flush=True)
+    print(json.dumps({"port": port, "token": token, "version": kibo_version(), "pid": os.getpid()}), flush=True)
     if open_browser:
         import webbrowser
         webbrowser.open(f"http://127.0.0.1:{port}/?t={token}")
@@ -208,8 +208,8 @@ def install_app(version: str) -> Path | None:
 
 def app(args: list[str]) -> int:
     """Open Kibo.app, installing it from the release if missing. Without it, serve the same interface in the browser."""
-    from importlib.metadata import version
-    found = next((p for p in APP_PATHS if p.is_dir()), None) or install_app(version("kibo"))
+    from . import version as kibo_version
+    found = next((p for p in APP_PATHS if p.is_dir()), None) or install_app(kibo_version())
     if found:
         return subprocess.run(["open", str(found)]).returncode
     _say("Abro la interfaz en el navegador; Ctrl+C aquí para cerrarla.")
