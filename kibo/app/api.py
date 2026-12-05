@@ -224,7 +224,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         c = chats.load(chat_id)
         if c.mode != "core" or not c.folder:
             raise ValueError("Solo los chats Core tienen carpeta")
-        ws = core.open_folder(c.folder)
+        try:
+            ws = core.open_folder(c.folder)
+        except SystemExit as e:  # open_folder reports bad folders by exiting
+            raise HTTPException(400, str(e).strip()) from None
         return {"root": str(ws.root), "files": [ws.rel(p) for p in ws.walk(ws.root, 2000)]}
 
     @api.post("/stop")
@@ -309,7 +312,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
             return
         await ws.accept()
         q: asyncio.Queue = asyncio.Queue()
-        since = int(ws.query_params.get("since") or 0)
+        since = int(v) if (v := ws.query_params.get("since", "")).isdigit() else 0
         with lock:  # replay and live registration are atomic: no gap, no duplicate
             for ev in recent:
                 if ev["seq"] > since:
