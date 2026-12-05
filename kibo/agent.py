@@ -38,9 +38,12 @@ def choose_profile(route: Route, forced: str | None = None) -> Choice:
     usable = free + (cur["est_gb"] if cur else 0.0)
     wanted = forced or ("foco" if route.weight == "complex" else DEFAULT_PROFILE)
     prof = PROFILES[wanted]
+    daily = PROFILES[DEFAULT_PROFILE]
+    if wanted != DEFAULT_PROFILE and not server.downloaded(prof.model):
+        return Choice(daily, usable, f"{prof.label} no está descargado: uso {daily.label}. "
+                                     "Descárgalo con «kibo setup --descargar».")
     if usable >= prof.est_gb + SAFETY_GB:
         return Choice(prof, usable)
-    daily = PROFILES[DEFAULT_PROFILE]
     if wanted != DEFAULT_PROFILE:
         return Choice(daily, usable, f"RAM libre {usable:.1f} GB < {prof.est_gb + SAFETY_GB:.1f} GB que pide "
                                      f"'{wanted}': uso '{daily.name}'. Cierra apps para usar '{wanted}'.")
