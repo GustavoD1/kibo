@@ -281,6 +281,9 @@ What the interface has:
   Kibo), follow your plans, and approve or reject proposals with an optional note.
 - **Ajustes:** Automático, Claro or Oscuro; web search on or off; read aloud; show how Kibo decides; the installed
   version with «Buscar actualizaciones»; and the space your chats use, with «Borrar todos».
+- **Updates:** when a newer release is out (checked at start and every 6 hours, never in a development copy), a
+  banner says so. «Actualizar» in Kibo.app downloads the signed app update, restarts, and brings Kibo Core to the
+  same version; in a browser it installs Kibo Core from the release.
 
 It listens only on `127.0.0.1`. Every `/api/*` route and the `/api/events` WebSocket need the token, sent as
 `Authorization: Bearer <token>` or `?t=<token>`. Chats are saved in your vault under `.kibo/chats/`.
