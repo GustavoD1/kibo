@@ -59,6 +59,7 @@ class Staging:
     """Changes proposed during one answer, waiting for the owner's yes."""
     ws: Workspace
     changes: dict[str, Change] = field(default_factory=dict)
+    web: bool = False                     # written from web results: their [n] marks stay out of documents
 
     def target(self, rel: str) -> Path:
         p = self.ws.resolve(rel)          # jail, privado/ and secret files, as for reading
@@ -410,6 +411,8 @@ def is_placeholder(content: str) -> bool:
 def create_document(st: Staging, path: str, content: str) -> str:
     if is_placeholder(content):
         content = ""
+    if st.web:  # Gemma copies the search's [3] into the document even when told not to (2026-12-05)
+        content = re.sub(r"[ \t]?\[\d+(?:\s*,\s*\d+)*\]", "", content)
     p = st.target(path)
     ext = p.suffix.lower()
     if ext == ".docx":
