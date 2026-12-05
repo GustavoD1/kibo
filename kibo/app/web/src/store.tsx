@@ -10,7 +10,9 @@ export type Status = {
   version: string; free_gb: number; npu: boolean; dev: boolean;
   loaded: { model: string; label?: string; profile?: string; est_gb?: number; kind?: string } | null;
 };
+export type Settings = { model: string; speak: boolean; details: boolean; web: boolean };
 export type State = {
+  settings: Settings | null; // one copy, shared by the top bar and the settings page
   mode: Mode;
   chats: Record<Mode, ChatSummary[]>;
   currentChat: Chat | null;
@@ -34,11 +36,12 @@ export type Action =
   | { type: "status"; status: Status }
   | { type: "proposals"; count: number }
   | { type: "usage"; bytes: number }
+  | { type: "settings"; settings: Partial<Settings> }
   | { type: "draft"; text: string | null }
   | { type: "sent"; chat: string; text: string; files: string[] };
 
 export const initial: State = {
-  mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat",
+  settings: null, mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat",
   turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0, pending: null, orphans: {}, draft: null,
 };
 
@@ -69,6 +72,7 @@ export function reduce(s: State, a: Action): State {
     case "status": return { ...s, status: a.status };
     case "proposals": return { ...s, pendingProposals: a.count };
     case "usage": return { ...s, usageBytes: a.bytes };
+    case "settings": return s.settings || "model" in a.settings ? { ...s, settings: { ...s.settings, ...a.settings } as Settings } : s;
   }
 }
 
@@ -94,6 +98,22 @@ export async function loadChats(dispatch: Dispatch<Action>, mode: Mode) {
   dispatch({ type: "chats", mode, chats: await api<ChatSummary[]>(`/api/chats?mode=${mode}`) });
 }
 
+export const loadSettings = (dispatch: Dispatch<Action>) =>
+  api<Settings>("/api/settings").then((settings) => dispatch({ type: "settings", settings }));
+
+/** Applies a settings change at once and rolls it back if the server refuses. Returns the error text, or "". */
+export async function saveSettings(dispatch: Dispatch<Action>, before: Settings | null, patch: Partial<Settings>): Promise<string> {
+  if (!before) return "";
+  dispatch({ type: "settings", settings: patch });
+  try {
+    await api("/api/settings", { method: "POST", body: JSON.stringify(patch) });
+    return "";
+  } catch (e) {
+    dispatch({ type: "settings", settings: before });
+    return e instanceof Error ? e.message : "No se pudo guardar";
+  }
+}
+
 /** Posts a message to a chat and starts tracking its turn (shared by the composer and the undo button). */
 export async function postMessage(dispatch: Dispatch<Action>, chat: string, text: string, files: string[] = []) {
   const r = await api<{ turn: string }>(`/api/chats/${chat}/messages`, { method: "POST", body: JSON.stringify({ text, files }) });
@@ -110,6 +130,7 @@ export function KiboProvider({ children }: { children: ReactNode }) {
       api<unknown[]>("/api/proposals").then((p) => dispatch({ type: "proposals", count: p.length })).catch(() => {});
       api<{ bytes: number }>("/api/chats-usage").then((u) => dispatch({ type: "usage", bytes: u.bytes })).catch(() => {});
     };
+    loadSettings(dispatch).catch(() => {});
     poll();
     const t = setInterval(poll, 10000);
     return () => clearInterval(t);
