@@ -93,6 +93,16 @@ fn core_spec(version: &str) -> String {
     })
 }
 
+/// The vault folder as typed: only a full path (or ~/…); a relative one would land wherever the app happens to run.
+fn full_folder(arg: Option<String>) -> Result<String, String> {
+    let folder = arg.unwrap_or_default().trim().to_string();
+    if folder.starts_with('/') || folder == "~" || folder.starts_with("~/") {
+        Ok(folder)
+    } else {
+        Err("Escribe la ruta completa de la carpeta, por ejemplo ~/kibo-vault.".into())
+    }
+}
+
 /// The command behind each first-launch step.
 fn step_command(step: &str, arg: Option<String>, home: &Path, version: &str) -> Result<Command, String> {
     let need = |name: &str| {
@@ -108,7 +118,7 @@ fn step_command(step: &str, arg: Option<String>, home: &Path, version: &str) -> 
     Ok(match step {
         "uv" => cmd("/bin/sh".into(), &["-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"]),
         "kibo" => cmd(need("uv")?, &["tool", "install", "--python", "3.13", "--force", &core_spec(version)]),
-        "vault" => cmd(need("kibo")?, &["init", &arg.ok_or("Falta la carpeta del vault.")?]),
+        "vault" => cmd(need("kibo")?, &["init", &full_folder(arg)?]),
         "models" => cmd(need("kibo")?, &["setup", "--descargar"]),
         "test" => cmd(need("kibo")?, &["tool", "status"]),
         _ => return Err(format!("Paso desconocido: {step}")),
@@ -142,6 +152,7 @@ async fn run_step(app: AppHandle, step: String, arg: Option<String>) -> Result<i
         let mut child = step_command(&step, arg, &home, &version)?
             .env("PATH", full_path(&home)?)
             .env("NO_COLOR", "1")
+            .current_dir(&home)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -201,7 +212,7 @@ fn start_server(home: &Path) -> Result<(Child, u16, String, String), String> {
     let err = File::create(&log).map_err(|e| format!("No puedo escribir {}: {e}", log.display()))?;
     // The engine runs whisperkit-cli, uv and the AI CLIs: give it the usual folders, as the nightly close does.
     let mut child = Command::new(&kibo)
-        .arg("serve")
+        .args(["serve", "--exit-with-parent"]) // if this app dies without quitting (SIGTERM, crash), serve stops too
         .env("PATH", full_path(home)?)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -250,6 +261,8 @@ fn stop_server(app: &AppHandle) {
 
 /// Links to anything but this backend open in the default browser (http/https only), never in the window.
 fn open_outside(url: &Url) {
+    #[cfg(feature = "e2e")]
+    e2e::log(&format!("open {url}"));
     if matches!(url.scheme(), "http" | "https") {
         let _ = Command::new("/usr/bin/open").arg(url.as_str()).spawn();
     }
@@ -257,7 +270,10 @@ fn open_outside(url: &Url) {
 
 /// The window opens at once on the local «Arrancando Kibo…» page (app/ui), and moves to the backend when it is up.
 fn open_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()));
+    #[cfg(feature = "e2e")]
+    let builder = e2e::hook(builder);
+    builder
         .title("Kibo")
         .inner_size(1200.0, 800.0)
         .min_inner_size(720.0, 480.0)
@@ -314,7 +330,9 @@ fn main() {
         .manage(Server(Mutex::new(None)))
         .setup(move |app| {
             // Another app may own Option+Space: Kibo still opens, just without the shortcut.
-            let _ = app.global_shortcut().register(option_space);
+            let _registered = app.global_shortcut().register(option_space).is_ok();
+            #[cfg(feature = "e2e")]
+            e2e::log(&format!("option+space registered: {_registered}"));
             // The start-up page (app/ui) drives the rest: welcome steps, updater, `start`, version check.
             open_window(app.handle())?;
             Ok(())
@@ -327,6 +345,33 @@ fn main() {
             stop_server(handle);
         }
     });
+}
+
+/// Test-only build (`--features e2e`): runs the script in $KIBO_E2E_JS on every page the window loads and appends
+/// each `document.title` it sets to $KIBO_E2E_LOG, so the real window can be driven and checked without a person.
+#[cfg(feature = "e2e")]
+mod e2e {
+    use std::io::Write;
+    use tauri::webview::PageLoadEvent;
+
+    pub fn log(line: &str) {
+        let Ok(path) = std::env::var("KIBO_E2E_LOG") else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+
+    pub fn hook<'a>(
+        b: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+    ) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+        let js = std::env::var("KIBO_E2E_JS").ok().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        b.on_page_load(move |w, p| {
+            if p.event() == PageLoadEvent::Finished {
+                let _ = w.eval(&js);
+            }
+        })
+        .on_document_title_changed(|_, title| log(&title))
+    }
 }
 
 #[cfg(test)]
@@ -402,6 +447,11 @@ mod tests {
             assert_eq!(args(&c)[5], "https://github.com/GustavoD1/kibo/releases/download/v0.3.0/kibo-0.3.0-py3-none-any.whl");
         }
         assert!(step_command("nope", None, &home, "0.3.0").is_err());
+        std::fs::write(bin.join("kibo"), "").unwrap();
+        assert_eq!(args(&step_command("vault", Some("~/Notas ".into()), &home, "0.3.0").unwrap()), ["init", "~/Notas"]);
+        for bad in [None, Some("".to_string()), Some("Notas".into()), Some("__BAD__/x".into())] {
+            assert!(step_command("vault", bad, &home, "0.3.0").is_err());
+        }
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

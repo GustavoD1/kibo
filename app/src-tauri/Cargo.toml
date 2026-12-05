@@ -17,6 +17,10 @@ libc = "0.2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 
+[features]
+# Test-only build: `npm run build -- --features e2e` (see mod e2e in main.rs). Releases never enable it.
+e2e = []
+
 [profile.release]
 strip = true
 lto = true
