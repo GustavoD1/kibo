@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { api, ApiError, getToken } from "./api";
+import { Icon } from "./icons";
+import SlashMenu, { SLASH_MENU_ID } from "./SlashMenu";
+import { loadChats, useKibo, type Chat } from "./store";
+import "./composer.css";
+
+type Chip = { id: number; name: string; status: "up" | "ok" | "err"; pct: number; stored?: string; error?: string };
+
+/** XHR because fetch has no upload progress; the token goes in the header, never the URL. */
+function upload(chat: string, file: File, onPct: (p: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", `/api/chats/${chat}/files/${encodeURIComponent(file.name)}`);
+    x.setRequestHeader("Authorization", `Bearer ${getToken()}`);
+    x.upload.onprogress = (e: ProgressEvent) => e.lengthComputable && onPct(Math.round((e.loaded / e.total) * 100));
+    x.onload = () => {
+      let body: any = null;
+      try { body = JSON.parse(x.responseText); } catch { /* non-JSON error body */ }
+      if (x.status >= 200 && x.status < 300 && body?.name) resolve(body.name);
+      else reject(new Error(typeof body?.detail === "string" ? body.detail : `Error ${x.status}`));
+    };
+    x.onerror = () => reject(new Error("No se pudo subir el archivo"));
+    x.send(file);
+  });
+}
+
+const msg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "Algo falló");
+
+/** Wraps the thread (the drop target) and renders the input bar under it. */
+export default function Composer({ children }: { children: ReactNode }) {
+  const { state, dispatch } = useKibo();
+  const [text, setText] = useState("");
+  const [chips, setChips] = useState<Chip[]>([]);
+  const [error, setError] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [menuOff, setMenuOff] = useState(false);
+  const [active, setActive] = useState<string>();
+  const [drag, setDrag] = useState(false);
+  const seq = useRef(0);
+  const applied = useRef("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const files = useRef<HTMLInputElement>(null);
+  const { mode, currentChat, turn } = state;
+  const blocked = mode === "core" && !currentChat;
+  const running = turn.running;
+  const menuOpen = !menuOff && /^\/\S*$/.test(text);
+
+  useEffect(() => {
+    const ev = turn.events.find((e) => e.type === "voice_text");
+    if (ev && ev.type === "voice_text" && applied.current !== `${turn.id}:${ev.seq}`) {
+      applied.current = `${turn.id}:${ev.seq}`;
+      setText(ev.text); setRecording(false); box.current?.focus();
+    }
+  }, [turn.events]);
+  useEffect(() => { if (!running) setRecording(false); }, [running]);
+
+  async function ensureChat(): Promise<string> {
+    if (currentChat) return currentChat.id;
+    const c = await api<Chat>("/api/chats", { method: "POST", body: JSON.stringify({ mode: "chat" }) });
+    dispatch({ type: "chat", chat: c });
+    loadChats(dispatch, "chat").catch(() => {});
+    return c.id;
+  }
+
+  async function attach(list: File[]) {
+    if (!list.length || blocked) return;
+    const added = list.map((f) => ({ f, c: { id: ++seq.current, name: f.name, status: "up", pct: 0 } as Chip }));
+    setChips((cs) => [...cs, ...added.map((a) => a.c)]);
+    const patch = (cid: number, p: Partial<Chip>) => setChips((cs) => cs.map((c) => (c.id === cid ? { ...c, ...p } : c)));
+    let id: string;
+    try { id = await ensureChat(); } catch (e) {
+      setChips((cs) => cs.filter((x) => !added.some((a) => a.c.id === x.id)));
+      setError(msg(e)); return;
+    }
+    for (const { f, c } of added) {
+      upload(id, f, (pct) => patch(c.id, { pct }))
+        .then((stored) => patch(c.id, { status: "ok", pct: 100, stored }))
+        .catch((e) => patch(c.id, { status: "err", error: msg(e) }));
+    }
+  }
+
+  async function send() {
+    const body = text.trim();
+    const ready = chips.filter((c) => c.status === "ok");
+    if (running || blocked || chips.some((c) => c.status === "up") || (!body && !ready.length)) return;
+    setError("");
+    try {
+      const id = await ensureChat();
+      const r = await api<{ turn: string }>(`/api/chats/${id}/messages`, { method: "POST", body: JSON.stringify({ text: body, files: ready.map((c) => c.stored) }) });
+      dispatch({ type: "turn", id: r.turn, chat: id });
+      setText(""); setChips((cs) => cs.filter((c) => c.status === "err"));
+    } catch (e) { setError(msg(e)); }
+  }
+
+  async function mic() {
+    if (blocked || running) return;
+    setError("");
+    try {
+      const id = await ensureChat();
+      const r = await api<{ turn: string }>("/api/voice", { method: "POST", body: JSON.stringify({ chat: id }) });
+      setRecording(true);
+      dispatch({ type: "turn", id: r.turn, chat: id });
+    } catch (e) { setError(msg(e)); }
+  }
+
+  const stop = () => api("/api/stop", { method: "POST" }).catch((e) => setError(msg(e)));
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+  };
+  const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); attach([...e.dataTransfer.files]); };
+  const pick = (name: string) => { setText(name + " "); setMenuOff(true); box.current?.focus(); };
+
+  return (
+    <div className={`dropzone${drag ? " drag" : ""}`}
+      onDragOver={(e) => { if (!blocked) { e.preventDefault(); setDrag(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }}
+      onDrop={drop}>
+      {children}
+      <div className="composer">
+        {menuOpen && <SlashMenu query={text} core={mode === "core"} onPick={pick} onClose={() => setMenuOff(true)} onActive={setActive} />}
+        {chips.length > 0 && (
+          <div className="cchips">
+            {chips.map((c) => (
+              <span key={c.id} className={`cchip ${c.status}`}>
+                <Icon name="clip" />
+                <span>{c.name}</span>
+                {c.status === "up" && <progress max={100} value={c.pct} aria-label={`Subiendo ${c.name}`} />}
+                {c.status === "err" && <span className="err">{c.error}</span>}
+                <button aria-label={`Quitar ${c.name}`} onClick={() => setChips((cs) => cs.filter((x) => x.id !== c.id))}><Icon name="x" size={12} /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        {error && <div className="err" role="alert">{error}</div>}
+        <div className="cbar">
+          <button className="cbtn" aria-label="Adjuntar" disabled={blocked} onClick={() => files.current?.click()}><Icon name="clip" /></button>
+          <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
+          <textarea ref={box} rows={1} value={text} disabled={blocked} aria-label="Mensaje"
+            placeholder={blocked ? "Elige una carpeta para empezar" : recording ? "Escuchando…" : "Escribe un mensaje"}
+            aria-controls={menuOpen ? SLASH_MENU_ID : undefined} aria-expanded={menuOpen} aria-activedescendant={menuOpen ? active : undefined}
+            onChange={(e) => { setText(e.target.value); setMenuOff(false); }} onKeyDown={keys} />
+          <button className={`cbtn${recording ? " rec" : ""}`} aria-label="Dictar" aria-pressed={recording} disabled={blocked || running} onClick={mic}><Icon name="mic" /></button>
+          {running
+            ? <button className="cbtn send" aria-label="Parar" onClick={stop}><Icon name="stop" /></button>
+            : <button className="cbtn send" aria-label="Enviar" disabled={blocked} onClick={send}><Icon name="up" /></button>}
+        </div>
+        {blocked && <div className="dim">Elige una carpeta para empezar</div>}
+      </div>
+    </div>
+  );
+}
