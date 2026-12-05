@@ -203,9 +203,11 @@ fn last_lines(text: &str, n: usize) -> String {
 
 /// Start `kibo serve`; its stderr goes to ~/Library/Logs/Kibo/serve.log. Returns the child, port, token and version.
 fn start_server(home: &Path) -> Result<(Child, u16, String, String), String> {
-    let kibo = find_kibo(home).ok_or(
-        "No encuentro el comando kibo. Instálalo con:\nuv tool install --python 3.13 git+https://github.com/GustavoD1/kibo",
-    )?;
+    // The release wheel, as the welcome steps install it: a Mac without Xcode tools has no `git`.
+    let kibo = find_kibo(home).ok_or_else(|| {
+        format!("No encuentro el comando kibo. Instálalo con:\nuv tool install --python 3.13 {}",
+                core_spec(env!("CARGO_PKG_VERSION")))
+    })?;
     let logs = home.join("Library/Logs/Kibo");
     let _ = std::fs::create_dir_all(&logs);
     let log = logs.join("serve.log");
