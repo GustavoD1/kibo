@@ -20,6 +20,7 @@ export type State = {
   pendingProposals: number;
   usageBytes: number;
   pending: { chat: string; text: string; files: string[] } | null;
+  orphans: Record<string, KiboEvent[]>; // events of turns we are not tracking yet (they may beat the POST response)
   draft: string | null; // text the composer should pick up (Plan button)
 };
 export type Action =
@@ -38,7 +39,7 @@ export type Action =
 
 export const initial: State = {
   mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat",
-  turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0, pending: null, draft: null,
+  turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0, pending: null, orphans: {}, draft: null,
 };
 
 export function reduce(s: State, a: Action): State {
@@ -47,11 +48,22 @@ export function reduce(s: State, a: Action): State {
     case "chats": return { ...s, chats: { ...s.chats, [a.mode]: a.chats } };
     case "chat": return { ...s, currentChat: a.chat, view: "chat" };
     case "view": return { ...s, view: a.view };
-    case "turn": return { ...s, turn: { id: a.id, chat: a.chat ?? null, events: [], running: true } };
+    case "turn": {
+      const { [a.id]: early = [], ...orphans } = s.orphans;
+      const events = [...early].sort((x, y) => x.seq - y.seq);
+      return { ...s, orphans, turn: { id: a.id, chat: a.chat ?? null, events, running: !events.some((e) => e.type === "done") } };
+    }
     case "turn_clear": return { ...s, pending: null, turn: { ...s.turn, events: [] } };
     case "sent": return { ...s, pending: { chat: a.chat, text: a.text, files: a.files } };
     case "event":
-      if (a.event.turn !== s.turn.id) return s; // replayed or foreign events (WebSocket since=0) are not this turn's
+      if (a.event.turn !== s.turn.id) { // replayed or early events: park them, never render them unless a `turn` adopts them
+        const t = a.event.turn;
+        if (!t) return s;
+        const { [t]: prev = [], ...rest } = s.orphans;
+        const orphans = { ...rest, [t]: [...prev, a.event] };
+        for (const k of Object.keys(orphans).slice(0, -5)) delete orphans[k];
+        return { ...s, orphans };
+      }
       return { ...s, turn: { ...s.turn, events: [...s.turn.events, a.event], running: a.event.type === "done" ? false : s.turn.running } };
     case "draft": return { ...s, draft: a.text };
     case "status": return { ...s, status: a.status };
