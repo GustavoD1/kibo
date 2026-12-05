@@ -132,7 +132,8 @@ Maquetas de estructura validadas con el dueño (sesión de diseño del 2026-12-0
 - Barra superior: selector de modelo (Auto, Apple, los locales y las IAs externas), el modelo cargado con la RAM libre,
   y «Leer en voz alta».
 - Mensajes con adjuntos. Cada respuesta lleva el modelo, el tiempo, las fuentes, 👍/👎 y Copiar.
-- Cuadro de texto con: adjuntar 📎 (también arrastrar), micro 🎙, internet 🌐, modelo y enviar.
+- Cuadro de texto con: adjuntar (también arrastrar), micro y enviar (Parar mientras responde). El modelo se elige
+  arriba. Sin botón de internet ni botón `/` (decisión del dueño, 2026-12-05; ver «Aspecto y Ajustes»).
 
 **Modo Core**
 - La carpeta abierta (selector nativo de carpetas) y «Deshacer último cambio».
@@ -162,8 +163,7 @@ Un botón por comando no escala, sobre todo cuando haya muchas skills. Funciona 
 - **Al escribir `/`** en el cuadro de texto se abre un menú que se filtra mientras escribes. Reúne los comandos de Kibo
   (`/plan`, `/contexto`, `/arbol`, `/estado`, `/fuentes`, `/consolidar`…) y **las skills instaladas**, que se lanzan
   por su nombre (`/correo-formal …`).
-- **Un botón `/`** en el cuadro de texto abre ese mismo menú, para quien no recuerde los comandos.
-- **Botón propio** solo para lo general y frecuente: Nuevo chat, adjuntar, micro, internet, selector de modelo, Enviar
+- **Botón propio** solo para lo general y frecuente: Nuevo chat, adjuntar, micro, selector de modelo, Enviar
   y Parar, «Leer en voz alta», 👍/👎 en cada respuesta, «Deshacer último cambio» en Core, y los botones de cada
   pregunta («s / n / t»; las de texto libre, como «¿Qué cambio?», son un campo de texto).
 - Las secciones Skills, Planes y Propuestas de la barra lateral siguen ahí para verlas y gestionarlas.
@@ -171,6 +171,30 @@ Un botón por comando no escala, sobre todo cuando haya muchas skills. Funciona 
   por las palabras clave, y la terminal lo gana igual.
 - Las herramientas de desarrollo siguen solo en la terminal en v1: `--dataset`, `--entrenar`, `--comparar`,
   `kibo setup --nightly/--sin-cierre` y `kibo tool lint/eval/status`.
+
+### Aspecto y Ajustes (decisiones del dueño, 2026-12-05)
+
+Elegido con maquetas (`aspecto-chat.html` y `aspecto-v2.html` en `.superpowers/brainstorm/`).
+- **Un solo estilo, el A («Capucha»)**, con dos juegos de colores:
+  - **Oscuro:** fondo `#232836`, barra lateral `#1c202b`, superficies `#2b3140`, burbuja del dueño `#3b4252`, texto
+    `#e7e9ef`, jade `#4fd1a5`, rojo `#e5484d`.
+  - **Claro (colores «Libreta»):** fondo `#f4f6f2`, barra lateral `#e7ebe4`, superficies blancas, texto `#1f2430`,
+    jade de texto `#17795a`, rojo `#c8373c`.
+  - Las respuestas van en la letra del sistema, sin burbuja, y los mensajes del dueño en burbuja a la derecha.
+  - El chat abierto lleva una cinta roja a la izquierda. Mientras Kibo piensa, una cinta roja ondea; con
+    «reducir movimiento» se queda quieta.
+- **Iconos de línea fina** (trazo de 1,6, puntas redondas), nunca emojis: adjuntar, micro, enviar, Skills, Planes,
+  Propuestas, Ajustes, leer en voz alta, 👍/👎 y Copiar.
+- **Ajustes:**
+  - **Apariencia:** Automático, que sigue el modo claro u oscuro de macOS, Claro u Oscuro. Lo guarda la interfaz.
+  - **Buscar en internet cuando haga falta:** un interruptor. Escribe `[web] enabled` en `kibo.toml` y vale desde el
+    siguiente mensaje. Kibo sigue decidiendo solo cuándo una pregunta lo necesita.
+  - **Versión de Kibo:** la versión instalada y un botón «Buscar actualizaciones», que consulta la última release del
+    repositorio en GitHub. Si hay una más nueva, la ofrece; tras el «sí» del dueño la instala con
+    `uv tool install --python 3.13 --force git+https://github.com/GustavoD1/kibo@vX.Y.Z` y pide reiniciar Kibo. En modo
+    desarrollo (instalación editable) dice que es una copia de desarrollo y no ofrece nada. El cascarón de Tauri se
+    actualiza en la fase 4–5.
+  - Además: Leer en voz alta, Mostrar cómo decido (detalles) y el espacio de los chats, con «Borrar todos».
 
 ## 7. Chats guardados
 
