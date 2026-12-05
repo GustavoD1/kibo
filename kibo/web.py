@@ -195,6 +195,9 @@ def context(question: str, previous: str = "", follow: bool = False, answer: str
     if previous and (follow or query != own):  # a follow-up: let the Apple model write the full question
         from . import npu
         better = npu.search_query(question, previous, answer)
+        borrowed = [w for w in _topic(previous) if w.lower() in query.lower()]
+        if better and borrowed and not any(w.lower() in better.lower() for w in borrowed):
+            better = " ".join(borrowed) + " " + better  # it may name what the answer said, not what was asked about
         if better:
             query = query_for(better, "", lang.current)[0] if recent else better
     if previous and find_secret(query):

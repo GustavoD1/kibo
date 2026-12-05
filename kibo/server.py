@@ -35,6 +35,14 @@ def current() -> dict | None:
     return data if _alive(data.get("pid", -1)) else None
 
 
+def downloaded(model: str) -> bool:
+    """The model's files are on this Mac (models load offline: one that is not here cannot start)."""
+    from pathlib import Path
+
+    from huggingface_hub import try_to_load_from_cache
+    return Path(model).expanduser().is_dir() or isinstance(try_to_load_from_cache(model, "config.json"), str)
+
+
 def _ready() -> bool:
     try:
         urllib.request.urlopen(BASE_URL + "/models", timeout=2)

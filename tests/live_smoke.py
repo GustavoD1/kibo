@@ -74,7 +74,8 @@ def main(folder: str) -> int:
         ("Tell me something interesting about OpenAI in the recent week.", WEB, "busca"),
         ("Search on internet something interesting about OpenAI in the recent week, please.", WEB, "busca"),
         ("¿Quién es el entrenador del Barça?", WEB, "busca (sin palabras clave: lo entiende el modelo de Apple)"),
-        ("¿y el del Madrid?", lambda: WEB() and "ancelotti" not in seen["answers"][-1][2].lower(),
+        # only the first sentence: «Mourinho sustituyó a Ancelotti» later on is right (2026-12-05)
+        ("¿y el del Madrid?", lambda: WEB() and "ancelotti" not in seen["answers"][-1][2].lower().split(".")[0],
          "sigue buscando, con la pregunta completa (antes buscó «el del Madrid» y dijo Ancelotti)"),
         ("explícame qué es un LLM", lambda: "🌐" not in seen["answers"][-1][1], "no busca lo que no hace falta"),
     ]

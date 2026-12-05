@@ -78,6 +78,8 @@ class Runner:
         return tid
 
     def submit(self, chat_id: str, text: str, files: list[str]) -> str:
+        if not text.strip() and not files:
+            raise ValueError("Escribe algo o adjunta un archivo")
         chat = chats.load(chat_id)
 
         def pre():

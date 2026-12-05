@@ -277,7 +277,8 @@ def answer(text: str, model: str, seconds: float, changes: list[str] | None = No
 
 
 def changes(items: list[str]) -> None:
-    """Files the owner just applied ("+", "~" or "-" before the path). Only a front end with a sink shows them."""
+    """Files the owner just applied ("+", "~" or "-" before the path; "=" when /deshacer put it back).
+    Only a front end with a sink shows them."""
     if _sink is not None:
         _sink.changes(items)
 
@@ -486,8 +487,10 @@ def status_table(free: float, npu_ok: bool, loaded: dict | None, profiles: dict,
     for p in profiles.values():
         usable = free + (loaded["est_gb"] if loaded else 0)
         fits = usable >= p.est_gb + safety
-        t.add_row(MODEL_LABEL.get(p.name, p.name),
-                  f"~{p.est_gb:g} GB · {'[green]cabe[/]' if fits else '[yellow]no cabe ahora[/]'}")
+        from .server import downloaded
+        state = ("[green]cabe[/]" if fits else "[yellow]no cabe ahora[/]") if downloaded(p.model) else \
+            "[yellow]no descargado[/] (kibo setup --descargar)"
+        t.add_row(MODEL_LABEL.get(p.name, p.name), f"~{p.est_gb:g} GB · {state}")
     console.print(Padding(t, (1, 2)))
 
 
