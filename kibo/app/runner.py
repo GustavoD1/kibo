@@ -56,6 +56,9 @@ class Runner:
             ui.settings["model"] = model  # set_model would print ok(), which could land in a running turn
         if speak is not None:
             ui.settings["speak"] = speak
+            if not speak:
+                from .. import voice
+                voice.stop_speaking()  # turning it off mid-answer must cut it, not wait for the end
         if details is not None:
             ui.settings["details"] = details
         return dict(ui.settings)
