@@ -15,7 +15,7 @@ export default function TopBar() {
     api<Model[]>("/api/models").then(setModels).catch(() => {});
   }, []);
   const save = (patch: Partial<Settings>) => { saveSettings(dispatch, cfg, patch); };
-  const chat = state.mode === "core" ? state.currentChat : null;
+  const chat = state.mode === "core" && state.view === "chat" ? state.currentChat : null; // folder bar only beside its chat
   const undo = () => {
     if (undoing) return;
     setUndoErr(""); setUndoing(true);

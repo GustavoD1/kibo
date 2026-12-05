@@ -66,12 +66,14 @@ def validate(d: SkillDraft) -> list[str]:
     if d.name in CORE or (SKILLS_DIR / f"{d.name}.md").exists():
         errs.append(f"ya existe una skill llamada {d.name}")
     bad = [t for t in d.tools if t not in tool_names()]
-    if bad or not d.tools:
-        errs.append(f"herramientas no válidas: {bad or 'ninguna'}")
+    if bad:
+        errs.append(f"herramientas no válidas: {bad}")
+    elif not d.tools:
+        errs.append("elige al menos una herramienta")
     if not 2 <= len(d.steps) <= 10:
         errs.append("necesita entre 2 y 10 pasos")
     if not d.never:
-        errs.append("falta la sección Never")
+        errs.append("añade al menos un límite (algo que nunca debe hacer)")
     if len(d.keywords) < 2:
         errs.append("necesita al menos 2 frases de activación de 6+ letras")
     core_words = {w for _, words in RULES for w in words}

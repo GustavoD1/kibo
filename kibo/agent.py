@@ -38,9 +38,12 @@ def choose_profile(route: Route, forced: str | None = None) -> Choice:
     usable = free + (cur["est_gb"] if cur else 0.0)
     wanted = forced or ("foco" if route.weight == "complex" else DEFAULT_PROFILE)
     prof = PROFILES[wanted]
+    daily = PROFILES[DEFAULT_PROFILE]
+    if wanted != DEFAULT_PROFILE and not server.downloaded(prof.model):
+        return Choice(daily, usable, f"{prof.label} no está descargado: uso {daily.label}. "
+                                     "Descárgalo con «kibo setup --descargar».")
     if usable >= prof.est_gb + SAFETY_GB:
         return Choice(prof, usable)
-    daily = PROFILES[DEFAULT_PROFILE]
     if wanted != DEFAULT_PROFILE:
         return Choice(daily, usable, f"RAM libre {usable:.1f} GB < {prof.est_gb + SAFETY_GB:.1f} GB que pide "
                                      f"'{wanted}': uso '{daily.name}'. Cierra apps para usar '{wanted}'.")
@@ -56,6 +59,9 @@ FOLLOW_UP = re.compile(r"\b(es[eoa]s?|est[eoa]?s?|aquel(la|lo)?|lo anterior|lo d
                        r"m[aá]s corto|m[aá]s largo|(h[aá]z|mej[oó]ra|c[aá]mbia|ampl[ií]a|res[uú]me|exp[lí]ica|"
                        r"trad[uú]ce|corr[ií]ge|reh[aá]z|ad[aá]pta|revi?sa|simpl[ií]fica|ac[oó]rta|al[aá]rga|"
                        r"p[aá]sa|conv[ií]erte|ord[eé]na|compl[eé]ta)(lo|la|los|las|me|melo|mela|selo))\b", re.I)
+
+
+AND_THEN = re.compile(r"\s*[¿¡]?\s*(y|and)\s", re.I)  # «¿y quién fue el máximo goleador?» after the World Cup
 
 
 def _clip(text: str, n: int) -> str:
@@ -98,7 +104,7 @@ class Session:
 
     def follow_up(self, text: str) -> bool:
         """Likely refers to an earlier turn ('mejora ese workflow', 'hazlo más corto')."""
-        return bool(self.turns) and (bool(FOLLOW_UP.search(text)) or len(text.split()) <= 4)
+        return bool(self.turns) and (bool(FOLLOW_UP.search(text) or AND_THEN.match(text)) or len(text.split()) <= 4)
 
 
 def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None = None) -> Agent:
@@ -181,6 +187,13 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
         prompt_text += "\n\n(Responde solo con lo que sabes y razonando tú; no uses sus notas.)"
     if route.web is not None:
         prompt_text += "\n\n" + route.web.block
+        if route.skill != "query-vault":  # 2026-12-05: «Lanza una búsqueda web» → web_search called 4× → failed
+            prompt_text += ("\n\n(La búsqueda web de la skill ya está hecha: son los resultados de arriba. "
+                            "No hay ninguna herramienta para buscar en internet; no la llames.)")
+    elif route.no_web:  # 2026-12-05: with the web off it gave «hoy en Madrid 7 °C» from nowhere
+        prompt_text += (f"\n\n(No has podido mirar internet: {route.no_web}. Si piden datos de hoy o recientes "
+                        "—tiempo, precios, resultados, noticias—, di que no puedes saberlos ahora y no inventes "
+                        "cifras; lo que sepas de antes, dilo avisando de que puede no estar al día.)")
     if follow:  # 2026-12-04: «háblame en más detalle» got the previous answer pasted again
         prompt_text += ("\n\n(Sigue la conversación: no repitas lo que ya dijiste; ve directo a lo nuevo que pide, "
                         "con datos concretos.)")

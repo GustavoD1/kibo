@@ -67,3 +67,17 @@ def test_page_footnotes_are_dropped(monkeypatch):
     import trafilatura
     monkeypatch.setattr(trafilatura, "extract", lambda *a, **k: "Valencia[15] y arroz[17][21] [cita requerida]")
     assert web.fetch(URL) == "Valencia y arroz"
+
+
+def test_web_off_current_question_warns_and_tells_the_model_not_to_invent(monkeypatch, capsys):
+    # 2026-12-05: web off in Ajustes, «¿Qué tiempo hace hoy en Madrid?» → «7 °C, viento SO» with no warning.
+    monkeypatch.setattr(config, "WEB_ANSWERS", False)
+    monkeypatch.setattr(web, "context", lambda *a, **k: pytest.fail("used the web while it is off"))
+    seen = {}
+    monkeypatch.setattr(agent, "run", lambda req, route, *a, **k: (seen.update(no_web=route.no_web),
+                                                                    (_ for _ in ()).throw(RuntimeError("no model")))[1])
+    monkeypatch.setattr(agent, "log", lambda *a, **k: None)
+    monkeypatch.setattr(main.server, "ensure", lambda p: None)
+    monkeypatch.setattr(main.delegate, "should_escalate", lambda *a: False)
+    main.handle_one("¿Qué tiempo hace hoy en Madrid?", agent.Session(), None, allow_npu=False)
+    assert "desactivado en Ajustes" in capsys.readouterr().out and "desactivado" in seen["no_web"]

@@ -152,7 +152,7 @@ describe("Composer", () => {
 
   it("core without a chat is disabled", () => {
     show({ mode: "core", currentChat: null });
-    expect(screen.getByText("Elige una carpeta para empezar")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Elige una carpeta para empezar")).toBeTruthy();
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).disabled).toBe(true);
   });
 

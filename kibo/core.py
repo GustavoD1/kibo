@@ -541,7 +541,8 @@ def pick_profile():
     usable = memory.available_gb() + (cur["est_gb"] if cur else 0.0)
     for role in ("code", "foco", DEFAULT_PROFILE):
         p = PROFILES.get(role)
-        if p and usable >= p.est_gb + SAFETY_GB:
+        # 2026-12-05: kibo init enables the Coder; not downloaded, it failed with «generation thread died»
+        if p and usable >= p.est_gb + SAFETY_GB and (role == DEFAULT_PROFILE or server.downloaded(p.model)):
             return p, ""
     p = PROFILES[DEFAULT_PROFILE]
     return p, f"Solo {usable:.1f} GB libres: uso {p.label} y puede ir lento."

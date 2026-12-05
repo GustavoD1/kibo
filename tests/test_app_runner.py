@@ -474,3 +474,14 @@ def test_voice_streams_the_meter_and_finish_reaches_record(env, monkeypatch):
     levels = [e for e in events if e["type"] == "voice_level"]
     assert got["finish"] and len(levels) >= 2 and levels[-1]["spoke"] is True
     assert [e["text"] for e in events if e["type"] == "voice_text"] == ["hola"]
+
+
+def test_an_empty_message_starts_no_turn(env):
+    # 2026-12-05: POST /messages with {"text": ""} started a model turn on nothing.
+    runner, events, _ = env
+    chat = chats.new("chat")
+    chats.save(chat)
+    for text in ("", "   \n"):
+        with pytest.raises(ValueError):
+            runner.submit(chat.id, text, [])
+    assert chats.load(chat.id).messages == [] and events == []

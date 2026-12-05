@@ -231,6 +231,17 @@ def test_follow_up_search_is_rewritten_as_a_full_question(monkeypatch):
     assert searched == ["entrenador del Real Madrid"]          # searched «el del Madrid»: AVE trains, Ancelotti
 
 
+def test_follow_up_rewrite_keeps_the_borrowed_topic(monkeypatch):
+    # live_smoke 2026-12-05: the Apple model wrote «GPT-6.2 Astra novedades» (from the answer) and lost «OpenAI».
+    from kibo import npu, web
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: "GPT-6.2 Astra novedades")
+    searched = []
+    monkeypatch.setattr(web, "search", lambda q, n=6, recent=False: (searched.append(q), [])[1])
+    web.context("hablame de cosas mas recientes", "Hablame de algo interesante de OpenAI", follow=True)
+    assert "OpenAI" in searched[0] and "Astra" in searched[0]
+
+
 def test_uncited_web_answer_still_lists_the_pages(capsys):
     ui.answer("Algo de OpenAI.", "foco", 1.0, urls=["https://a.com/x", "https://b.com/y"], extra="🌐 internet")
     out = capsys.readouterr().out
@@ -269,6 +280,13 @@ def test_skills_can_use_the_web():
     d = _draft(tools=["semantic_search", "web_search"], never=["inventar datos"])
     assert not [e for e in skills.validate(d) if "herramientas" in e]
     assert planner.allowed("x", ["web_search"]) is not None
+
+
+def test_skill_errors_name_the_form_fields_not_the_file_sections():
+    from kibo import skills
+    errs = skills.validate(_draft(tools=[], never=[]))
+    assert "elige al menos una herramienta" in errs
+    assert any("límite" in e for e in errs) and not any("Never" in e for e in errs)
 
 
 def test_skill_edit_that_changes_nothing_is_retried_then_reported(monkeypatch):
@@ -398,3 +416,90 @@ def test_core_turn_after_photo_swaps_back_to_text_server(django, monkeypatch):
     monkeypatch.setattr(django.folder, "agent_for", lambda p: Broken())
     core.answer_one("¿qué hace views.py?", django, "diario")
     assert ensured == [("diario", False)]
+
+
+def test_compare_with_a_missing_adapter_says_so_without_loading_a_model(monkeypatch):
+    from kibo import finetune
+    monkeypatch.setattr(finetune.server, "stop", lambda: pytest.fail("stopped the model server"))
+    assert finetune.compare("/no/existe")["status"] == "adapter not found"
+
+
+def test_a_question_starting_with_y_follows_the_previous_one():
+    # 2026-12-05 in the app: after the 2026 World Cup, «¿y quién fue el máximo goleador?» searched the all-time one.
+    s = agent.Session()
+    assert not s.follow_up("¿y quién fue el máximo goleador?")  # nothing to follow yet
+    s.turns.append(("¿Quién ganó el último Mundial de fútbol masculino?", "España"))
+    assert s.follow_up("¿y quién fue el máximo goleador del torneo?") and s.follow_up("Y cuándo fue la final")
+    assert not s.follow_up("Yo quiero saber quién ganó la Liga de 2025 en España")  # «Yo», not «y»
+
+
+def test_core_skips_a_model_that_is_not_downloaded(monkeypatch):
+    # 2026-12-05: the Coder from kibo init was not downloaded; Core picked it and failed «generation thread died».
+    from kibo import config, memory, server
+    from kibo.config import Profile
+    code = Profile("code", "mlx-community/no-descargado", 10, 8192, "")
+    monkeypatch.setitem(config.PROFILES, "code", code)
+    monkeypatch.setattr(memory, "available_gb", lambda: 64.0)
+    monkeypatch.setattr(server, "current", lambda: None)
+    monkeypatch.setattr(server, "downloaded", lambda m: m != code.model)
+    assert core.pick_profile()[0].name != "code"
+    monkeypatch.setattr(server, "downloaded", lambda m: True)
+    assert core.pick_profile()[0].name == "code"
+
+
+def test_chat_does_not_pick_a_model_that_is_not_downloaded(monkeypatch):
+    from kibo import config, memory, server
+    from kibo.config import Profile
+    monkeypatch.setitem(config.PROFILES, "foco", Profile("foco", "mlx-community/no-descargado", 10, 8192, ""))
+    monkeypatch.setattr(agent, "PROFILES", config.PROFILES)
+    monkeypatch.setattr(memory, "available_gb", lambda: 64.0)
+    monkeypatch.setattr(server, "current", lambda: None)
+    monkeypatch.setattr(server, "downloaded", lambda m: m != "mlx-community/no-descargado")
+    c = agent.choose_profile(router.Route(skill="query-vault", weight="complex", delegate=False, reasons=[]))
+    assert c.profile.name == config.DEFAULT_PROFILE and "no está descargado" in c.note
+
+
+@pytest.mark.parametrize("q", ["¿Qué skills tengo?", "¿Cuáles son mis skills?", "dime mis habilidades",
+                               "lista las skills", "What skills do I have?"])
+def test_which_skills_is_answered_from_the_list(q):
+    # 2026-12-05: «¿Qué skills tengo?» got «perfil y preferencias, cola de aprendizaje» from the model.
+    from kibo import __main__ as chat
+    assert chat.SKILLS_Q.search(q)
+
+
+@pytest.mark.parametrize("q", ["créame una skill para resumir reuniones", "hazme una skill nueva",
+                               "¿qué tiempo hace?"])
+def test_other_questions_are_not_the_skills_list(q):
+    from kibo import __main__ as chat
+    assert not chat.SKILLS_Q.search(q)
+
+
+def test_skills_list_names_the_real_skills(capsys):
+    from kibo import __main__ as chat
+    out = chat.list_skills_flow()
+    assert "Las de Kibo:" in out and "Daily close" in out
+
+
+def test_a_web_skill_is_told_the_search_is_already_done(monkeypatch):
+    # 2026-12-05 live_smoke: «Lanza una búsqueda web» in the owner's skill → the model called web_search (not a
+    # tool) four times and the turn failed.
+    from kibo import server, trajectory, web
+    from kibo.config import PROFILES
+    seen = []
+
+    class Fake:
+        def run_sync(self, prompt, message_history=None):
+            seen.append(prompt)
+            return type("R", (), {"output": "ok", "all_messages": lambda self: [], "new_messages": lambda self: [],
+                                  "usage": lambda self: None})()
+    monkeypatch.setattr(agent, "_agent", lambda *a, **k: Fake())
+    monkeypatch.setattr(server, "ensure", lambda p: None)
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(trajectory, "record", lambda **k: None)
+    r = router.Route(skill="buscar-actualidad-web", weight="routine", delegate=False, reasons=[], tools=[],
+                     web=web.WebContext("coches", ["https://a.com"], "[1] https://a.com\nTexto"))
+    try:
+        agent.run("¿mejores coches hoy?", r, agent.Choice(PROFILES["diario"], 8.0), agent.Session())
+    except Exception:  # noqa: BLE001  (what happens after the model call does not matter here)
+        pass
+    assert seen and "No hay ninguna herramienta para buscar" in seen[0] and "Texto" in seen[0]

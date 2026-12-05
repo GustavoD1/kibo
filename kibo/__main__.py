@@ -130,6 +130,24 @@ def save_chat_flow(text: str, session: agent.Session) -> str | None:
     return None
 
 
+# «¿qué skills tengo?»: the model guessed («perfil», «cola de aprendizaje»); the list is on disk, read it.
+SKILLS_Q = re.compile(r"^(?=.*\b(skills?|habilidades)\b)(?=.*\b(qu[eé]|cu[aá]les|lista\w*|dime|tengo|tienes|"
+                      r"mis|which|what|my)\b)(?!.*\b(crea|creame|créame|haz|hazme|nueva|create|make)\b)", re.I)
+
+
+def list_skills_flow() -> str:
+    from .app.library import list_skills
+    s = list_skills()
+    line = lambda e: f"- {e['title']} ({e['name']})" + (f": {e['summary']}" if e["summary"] else "")  # noqa: E731
+    out = ["Tus skills:", *map(line, s["mine"])] if s["mine"] else ["Aún no tienes skills propias."]
+    out += ["", "Las de Kibo: " + ", ".join(e["title"] for e in s["core"]) + "."]
+    if s["proposed"]:
+        out += ["", f"Kibo te propone {len(s['proposed'])}: " + ", ".join(e["title"] for e in s["proposed"]) + "."]
+    text = "\n".join(out)
+    ui.say(text, None, (1, 2))
+    return text
+
+
 def create_skill_flow(text: str) -> None:
     """Owner asked for a skill: draft → show summary + exact skill.md → save / edit / discard."""
     from . import skills
@@ -513,6 +531,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         return None
     if r.skill == "save-chat":
         return save_chat_flow(text, session)
+    if r.skill == "query-vault" and SKILLS_Q.search(text) and len(text.split()) <= 12:
+        return list_skills_flow()
     ext = executors.get(forced)
     from . import core
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
@@ -540,6 +560,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         why_web = f"la skill {r.skill} puede buscar en internet"
     elif not ext and r.skill == "query-vault" and LINK_RE.search(text):
         ui.info("Buscar en internet está desactivado en Ajustes: no abro el enlace.")
+    elif not ext and r.skill == "query-vault" and wants_web(text):
+        ui.warn("Buscar en internet está desactivado en Ajustes: respondo con lo que sé y puede no estar al día.")
+        r.no_web = "buscar en internet está desactivado"
     session.last_web = bool(why_web)
     if why_web:
         from . import web
@@ -554,6 +577,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             ui.warn(f"No he podido buscar en internet ({web.last_error}): respondo con lo que sé y puede no "
                     "estar al día. Prueba otra vez o pídeselo a Claude.")
             r.reasons.append(f"internet falló: {web.last_error}")
+            r.no_web = f"la búsqueda falló ({web.last_error})"
     if ext:
         out = ask_external(ext, text, session)
         if out is not None:
@@ -591,7 +615,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         if follow:
             r.reasons.append("sigue la conversación")
         if (allow_npu and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
-                and not r.no_vault and not r.think and not r.web and not follow):
+                and not r.no_vault and not r.think and not r.web and not r.no_web and not follow):
             with ui.thinking("Pensando…"):
                 npu_answer, _ = npu.answer_from_vault(text)
     if npu_answer:
@@ -751,6 +775,7 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
         done = edits.undo(folder.ws)
         if done:
             ui.ok("Deshecho: " + ", ".join(("quitado " if d[0] == "-" else "restaurado ") + d[1:] for d in done))
+            ui.changes(["=" + d[1:] for d in done])  # "=": back as it was, the app's file tree drops its mark
             agent.log("/deshacer", f"Undid file changes in {folder.ws.root.name}: {', '.join(done)}", ["undo"])
         else:
             ui.info("No hay cambios míos que deshacer en esta carpeta.")
