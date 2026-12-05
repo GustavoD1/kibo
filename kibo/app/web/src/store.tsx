@@ -117,3 +117,10 @@ export function KiboProvider({ children }: { children: ReactNode }) {
   useEffect(() => { loadChats(dispatch, state.mode).catch(() => {}); }, [state.mode]);
   return <KiboContext.Provider value={{ state, dispatch }}>{children}</KiboContext.Provider>;
 }
+
+/** Refreshes the sidebar's pending-proposals count and returns the list. */
+export async function loadProposals<T = unknown>(dispatch: Dispatch<Action>): Promise<T[]> {
+  const p = await api<T[]>("/api/proposals");
+  dispatch({ type: "proposals", count: p.length });
+  return p;
+}

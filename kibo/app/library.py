@@ -40,7 +40,8 @@ def _proposed() -> list[dict]:
             except (ValueError, pydantic.ValidationError):
                 continue
             if not (SKILLS_DIR / f"{d.name}.md").exists():
-                out.append({"name": d.name, "title": d.title, "summary": d.summary, "keywords": d.keywords})
+                out.append({"name": d.name, "title": d.title, "summary": d.summary, "keywords": d.keywords,
+                            "file": p.relative_to(VAULT).as_posix(), "draft": d.model_dump()})
     return out
 
 

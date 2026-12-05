@@ -271,3 +271,21 @@ def test_status_loaded_label(client, monkeypatch):
         monkeypatch.setattr(api.model_server, "current", lambda bad=bad: bad)
         r = client.get("/api/status", headers=H)
         assert r.status_code == 200 and r.json()["loaded"] == bad
+
+
+def test_tools_listed(client):
+    r = client.get("/api/tools", headers=H)
+    assert r.status_code == 200
+    assert {"name": "search", "desc": "buscar palabras exactas en el vault"} in r.json()
+
+
+def test_proposed_skill_carries_file_and_draft():
+    d = {"name": "zz-candidata", "title": "Candidata", "summary": "x", "trigger": "t", "keywords": ["frase uno", "frase dos"],
+         "tools": ["search"], "weight": "routine", "inputs": [], "steps": ["a", "b"], "output": "o", "never": ["n"]}
+    p = VAULT / "propuestas" / "zz-test-skills-candidatas.md"
+    p.write_text("---\nstatus: pending\n---\n# C\n" + "<!-- kibo-skill-json:" + json.dumps(d) + " -->\n")
+    try:
+        e = next(x for x in library.list_skills()["proposed"] if x["name"] == "zz-candidata")
+        assert e["file"] == "propuestas/zz-test-skills-candidatas.md" and e["draft"]["steps"] == ["a", "b"]
+    finally:
+        p.unlink()

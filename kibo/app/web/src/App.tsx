@@ -1,9 +1,19 @@
 import CoreView from "./CoreView";
 import Composer from "./Composer";
 import Sidebar from "./Sidebar";
-import { KiboProvider } from "./store";
+import PlansView from "./PlansView";
+import ProposalsView from "./ProposalsView";
+import SkillsView from "./SkillsView";
+import { KiboProvider, useKibo, type View } from "./store";
 import TopBar from "./TopBar";
 import "./layout.css";
+
+const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { skills: SkillsView, plans: PlansView, proposals: ProposalsView };
+
+function Main() {
+  const View = VIEWS[useKibo().state.view];
+  return View ? <View /> : <Composer><CoreView /></Composer>;
+}
 
 export default function App() {
   return (
@@ -12,7 +22,7 @@ export default function App() {
         <Sidebar />
         <div className="main">
           <TopBar />
-          <Composer><CoreView /></Composer>
+          <Main />
         </div>
       </div>
     </KiboProvider>

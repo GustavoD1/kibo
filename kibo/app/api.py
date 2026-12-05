@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from .. import config, core, memory, npu, skills, ui
 from .. import server as model_server
+from ..planner import TOOL_DESC
 from . import chats, library, update
 from .runner import Busy, Runner
 
@@ -299,6 +300,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/skills")
     def add_skill(draft: dict):
         return {"file": library.add_skill(draft)}
+
+    @api.get("/tools")
+    def tools():
+        return [{"name": n, "desc": d} for n, d in TOOL_DESC.items()]
 
     @api.get("/plans")
     def plans():
