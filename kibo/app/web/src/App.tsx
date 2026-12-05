@@ -1,5 +1,5 @@
+import CoreView from "./CoreView";
 import Composer from "./Composer";
-import Thread from "./Thread";
 import Sidebar from "./Sidebar";
 import { KiboProvider } from "./store";
 import TopBar from "./TopBar";
@@ -12,7 +12,7 @@ export default function App() {
         <Sidebar />
         <div className="main">
           <TopBar />
-          <Composer><Thread /></Composer>
+          <Composer><CoreView /></Composer>
         </div>
       </div>
     </KiboProvider>

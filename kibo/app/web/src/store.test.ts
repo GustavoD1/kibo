@@ -55,3 +55,11 @@ describe("pending sent message", () => {
     expect(s.pending).toBeNull();
   });
 });
+
+describe("draft", () => {
+  it("sets and clears the composer draft", () => {
+    const s = reduce(initial, { type: "draft", text: "/plan " });
+    expect(s.draft).toBe("/plan ");
+    expect(reduce(s, { type: "draft", text: null }).draft).toBeNull();
+  });
+});
