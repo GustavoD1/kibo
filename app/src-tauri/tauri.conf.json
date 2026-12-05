@@ -16,7 +16,8 @@
   "bundle": {
     "active": true,
     "targets": [
-      "app"
+      "app",
+      "dmg"
     ],
     "category": "Productivity",
     "icon": [
@@ -28,6 +29,14 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA0REJENUM5Q0U2REQwMzAKUldRdzBHM095ZFhiQkZBdUt5REVxZHJoL3JZNmNmQ05CNkpHWTlyVU1sZldZVU9BWEpnWnJxYXYK",
+      "endpoints": [
+        "https://github.com/GustavoD1/kibo/releases/latest/download/latest.json"
+      ]
     }
   }
 }
