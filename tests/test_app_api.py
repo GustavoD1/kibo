@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from kibo import server
+from kibo import server, skills
 from kibo.app import api, library
 from kibo.app.runner import Busy
 from kibo.config import VAULT
@@ -302,6 +302,83 @@ def test_status_loaded_label(client, monkeypatch):
         monkeypatch.setattr(api.model_server, "current", lambda bad=bad: bad)
         r = client.get("/api/status", headers=H)
         assert r.status_code == 200 and r.json()["loaded"] == bad
+
+
+def test_edit_a_skill_keeps_name_status_and_date(client):
+    """2026-12-06: «Editar» rewrites the skill in place (no delete + create); only the owner's own skills."""
+    d = {"name": "zz-editar", "description": "Cuando pida x.", "instructions": "Haz x.", "web": False, "write": False}
+    path = VAULT / "sistema" / "skills" / "zz-editar.md"
+    index = VAULT / "sistema" / "skills" / "_index.md"
+    try:
+        assert client.post("/api/skills", headers=H, json=d).status_code == 200
+        client.patch("/api/skills/zz-editar", headers=H, json={"active": False})
+        path.write_text(path.read_text().replace(f"created: {skills.today_str()}", "created: 2026-01-02"))
+        r = client.put("/api/skills/zz-editar", headers=H,
+                       json={**d, "name": "otro-nombre", "description": "Cuando pida y.", "instructions": "Haz y.", "web": True})
+        assert r.status_code == 200, r.text
+        text = path.read_text()
+        assert "Haz y." in text and "Haz x." not in text and "status: off" in text and "created: 2026-01-02" in text
+        assert "web_search" in text and not (VAULT / "sistema" / "skills" / "otro-nombre.md").exists()
+        assert "| Cuando pida y. |" in index.read_text() and "Cuando pida x." not in index.read_text()
+        assert client.put("/api/skills/zz-editar", headers=H, json={**d, "instructions": ""}).status_code == 400
+        assert client.put("/api/skills/query-vault", headers=H, json=d).status_code == 400
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_import_a_skill_file_is_only_a_draft(client):
+    """2026-12-06: «Importar» reads any SKILL.md (full YAML, Claude's allowed-tools) and saves nothing."""
+    text = ("---\nname: PDF Tools\ndescription: >\n  Saca el texto de un PDF.\n  Úsala con PDFs.\n"
+            "allowed-tools: Read, WebFetch\n---\n\n# PDF tools\n\n1. Lee el archivo.\n")
+    r = client.post("/api/skills/parse", headers=H, json={"text": text, "filename": "SKILL.md"})
+    assert r.json() == {"name": "pdf-tools", "description": "Saca el texto de un PDF. Úsala con PDFs.",
+                        "instructions": "1. Lee el archivo.", "web": True, "write": False}
+    assert not (VAULT / "sistema" / "skills" / "pdf-tools.md").exists()
+    plain = client.post("/api/skills/parse", headers=H, json={"text": "Cuando pida x, haz x.\n\n1. x", "filename": "hacer-x.md"})
+    assert plain.json()["name"] == "hacer-x" and plain.json()["description"] == "Cuando pida x, haz x."
+    assert client.post("/api/skills/parse", headers=H, json={"text": " "}).status_code == 400
+
+
+def test_new_skill_from_one_sentence_is_drafted_not_saved(client, monkeypatch):
+    seen = []
+    def fake(text):
+        seen.append(text)
+        return skills.SkillDraft(name="Resumen Diario", description="d", instructions="i")
+    monkeypatch.setattr(skills, "draft_local", fake)
+    r = client.post("/api/skills/draft", headers=H, json={"text": "resúmeme el día"})
+    assert r.json()["name"] == "resumen-diario" and seen == ["resúmeme el día"]
+    assert not (VAULT / "sistema" / "skills" / "resumen-diario.md").exists()
+    monkeypatch.setattr(skills, "draft_local", lambda t: (_ for _ in ()).throw(RuntimeError("sin memoria\nmás")))
+    r = client.post("/api/skills/draft", headers=H, json={"text": "x"})
+    assert r.status_code == 400 and "No he podido redactarla: sin memoria" in r.text
+
+
+def test_skill_usage_comes_from_the_action_log(monkeypatch):
+    log = VAULT / "raw" / "actions" / "2020-01-02.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"kind": "action", "ts": "2020-01-02T10:00", "request": "a", "action": "Answered locally (diario, skill zz-uso)", "outcome": "ok"},
+            {"kind": "action", "ts": "2020-01-03T10:00", "request": "b", "action": "search_web", "tools": ["skill zz-uso"], "outcome": "ok"},
+            {"kind": "action", "ts": "2020-01-04T10:00", "request": "[skill] zz-uso", "action": "Edited skill zz-uso", "outcome": "ok"},
+            {"kind": "action", "ts": "2020-01-05T10:00", "request": "c", "action": "Local run failed (skill zz-uso)", "outcome": "failed"}]
+    log.write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n")
+    try:
+        assert skills.usage()["zz-uso"] == {"count": 2, "last": "2020-01-03"}
+    finally:
+        log.unlink()
+
+
+def test_proposed_skill_says_why():
+    p = VAULT / "propuestas" / "zz-why-skills-candidatas.md"
+    a = skills.SkillDraft(name="zz-a", description="a", instructions="a")
+    b = skills.SkillDraft(name="zz-b", description="b", instructions="b")
+    p.write_text("---\nstatus: pending\n---\n# C\n\n" + "".join(
+        f"## {i}. {d.title}\n\n**Por qué:** {why}\n\n<!-- kibo-skill-json:{d.model_dump_json()} -->\n"
+        for i, (d, why) in enumerate([(a, "pediste a 3 veces"), (b, "pediste b 4 veces")], 1)))
+    try:
+        got = {x["name"]: x["why"] for x in library.list_skills()["proposed"] if x["name"].startswith("zz-")}
+        assert got == {"zz-a": "pediste a 3 veces", "zz-b": "pediste b 4 veces"}
+    finally:
+        p.unlink()
 
 
 def test_tools_listed(client):

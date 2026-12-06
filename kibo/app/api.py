@@ -47,6 +47,11 @@ class SkillSwitch(BaseModel):
     active: bool
 
 
+class SkillText(BaseModel):
+    text: str
+    filename: str = ""
+
+
 class Message(BaseModel):
     text: str
     files: list[str] = []
@@ -381,6 +386,18 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/skills")
     def add_skill(draft: dict):
         return {"file": library.add_skill(draft)}
+
+    @api.post("/skills/draft")
+    def draft_skill(b: SkillText):
+        return library.draft_skill(b.text)
+
+    @api.post("/skills/parse")
+    def parse_skill(b: SkillText):
+        return library.parse_skill(b.text, b.filename)
+
+    @api.put("/skills/{name}")
+    def put_skill(name: str, draft: dict):
+        return {"file": library.update_skill(name, draft)}
 
     @api.patch("/skills/{name}")
     def patch_skill(name: str, b: SkillSwitch):

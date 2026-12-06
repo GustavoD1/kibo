@@ -78,14 +78,15 @@ def normalize(d: SkillDraft) -> SkillDraft:
     return d
 
 
-def validate(d: SkillDraft) -> list[str]:
-    """Problems that block installation (empty list = ok). Normalizes the draft in place."""
+def validate(d: SkillDraft, editing: str = "") -> list[str]:
+    """Problems that block installation (empty list = ok). Normalizes the draft in place. `editing`: the skill
+    being changed, whose own file does not count as a clash."""
     errs = []
     named = bool(d.name.strip())  # slugify("") invents a name
     normalize(d)
     if not named:
         errs.append("ponle un nombre")
-    elif d.name in CORE or (SKILLS_DIR / f"{d.name}.md").exists():
+    elif d.name in CORE or (d.name != editing and (SKILLS_DIR / f"{d.name}.md").exists()):
         errs.append(f"ya existe una skill llamada {d.name}")
     if not d.description:
         errs.append("describe qué hace y cuándo usarla")
@@ -178,7 +179,7 @@ def install(d: SkillDraft, approval: str, source: str) -> str:
     path.write_text(render(d), encoding="utf-8")
     lines = INDEX.read_text(encoding="utf-8").splitlines()
     last_row = max(i for i, l in enumerate(lines) if l.startswith("| ") and "`" in l)
-    lines.insert(last_row + 1, f"| {d.title} | {d.description.replace('|', '/')} | local | `{d.name}.md` |")
+    lines.insert(last_row + 1, _row(d))
     INDEX.write_text("\n".join(lines) + "\n", encoding="utf-8")
     prop = VAULT / "propuestas" / f"{today_str()}-skill-{d.name}.md"
     prop.write_text(f"---\ntype: proposal\nkind: skill\nstatus: applied\ncreated: {today_str()}\n"
@@ -191,6 +192,84 @@ def install(d: SkillDraft, approval: str, source: str) -> str:
     agent.log(f"[skill] {d.name}", f"Installed skill sistema/skills/{d.name}.md ({source}); approval: {approval}",
               ["skills"], "ok", proposal=prop.relative_to(VAULT).as_posix())
     return path.relative_to(VAULT).as_posix()
+
+
+def _row(d: SkillDraft) -> str:
+    return f"| {d.title} | {d.description.replace('|', '/')} | local | `{d.name}.md` |"
+
+
+def update(name: str, d: SkillDraft) -> str:
+    """Rewrite one of the owner's skills from the app's edit card; its name, status and date stay."""
+    p = _own_path(name)
+    fm = parse_frontmatter(p.read_text(encoding="utf-8")) or {}
+    d.name = name
+    if errs := validate(d, editing=name):
+        raise ValueError("; ".join(errs))
+    p.write_text(render(d, "off" if fm.get("status") == "off" else "active", str(fm.get("created") or "")),
+                 encoding="utf-8")
+    lines = INDEX.read_text(encoding="utf-8").splitlines()
+    INDEX.write_text("\n".join(_row(d) if f"`{name}.md`" in l else l for l in lines) + "\n", encoding="utf-8")
+    from . import agent
+    agent.log(f"[skill] {name}", f"Edited skill sistema/skills/{name}.md (app, owner's edit)", ["skills"], "ok")
+    return p.relative_to(VAULT).as_posix()
+
+
+WEB_TOOL_RE = re.compile(r"web_search|websearch|webfetch|web_fetch", re.I)
+WRITE_TOOL_RE = re.compile(r"\b(write|edit|" + "|".join(WRITE_TOOLS) + r")\b", re.I)
+
+
+def parse(text: str, filename: str = "") -> SkillDraft:
+    """A skill file from anywhere (a Claude SKILL.md, another Kibo's skill, one written by hand) as a draft the
+    owner reviews before saving: name and description from the frontmatter, the rest is the instructions."""
+    text = text.replace("\r\n", "\n")
+    fm = _yaml_frontmatter(text)
+    body = re.sub(r"\A---\n.*?\n---\n?", "", text, count=1, flags=re.S).strip()
+    head = re.match(r"# ([^\n]+)\n?", body)
+    if head:
+        body = body[head.end():].strip()
+    stem = re.sub(r"\.md$", "", filename.rsplit("/", 1)[-1], flags=re.I)
+    name = str(fm.get("name") or "").strip() or (head.group(1) if head else "") or ("" if stem.upper() == "SKILL" else stem)
+    para = next((x.strip() for x in re.split(r"\n\s*\n", body) if x.strip() and not x.lstrip().startswith(("#", "```"))), "")
+    tools = fm.get("tools") or fm.get("allowed-tools") or []
+    tools = " ".join(map(str, tools)) if isinstance(tools, list) else str(tools)
+    return SkillDraft(name=slugify(name, 40) if name.strip() else "",
+                      description=" ".join(str(fm.get("description") or fm.get("summary") or fm.get("trigger") or "").split()) or para[:300],
+                      instructions=body, web=bool(WEB_TOOL_RE.search(tools)), write=bool(WRITE_TOOL_RE.search(tools)))
+
+
+def _yaml_frontmatter(text: str) -> dict:
+    """Skills from elsewhere use full YAML (quotes, `description: >` blocks); the vault reader is flat."""
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    try:
+        import yaml  # comes with the MLX stack
+        fm = yaml.safe_load(m.group(1)) if m else {}
+        return fm if isinstance(fm, dict) else {}
+    except Exception:  # noqa: BLE001
+        return parse_frontmatter(text) or {}
+
+
+USED_RE = re.compile(r"\bskill (?:/)?([\w-]+)")
+
+
+def usage() -> dict[str, dict]:
+    """name → {count, last}: answers that used a skill, from the action log (not the [skill] install/edit lines).
+    shortcut: counts only answers logged with «skill <name>» (local answers and skill tools), not Claude's."""
+    out: dict[str, dict] = {}
+    for f in sorted((VAULT / "raw" / "actions").glob("*.jsonl")):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                a = json.loads(line)
+            except ValueError:
+                continue
+            if a.get("kind") != "action" or a.get("outcome") != "ok" or str(a.get("request", "")).startswith("[skill]"):
+                continue
+            names = set(USED_RE.findall(str(a.get("action", "")))) | {
+                m.group(1) for t in a.get("tools") or [] if (m := USED_RE.fullmatch(str(t)))}
+            for n in names:
+                u = out.setdefault(n, {"count": 0, "last": ""})
+                u["count"] += 1
+                u["last"] = max(u["last"], str(a.get("ts", ""))[:10])
+    return out
 
 
 def unquote(v) -> str:

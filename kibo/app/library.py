@@ -12,7 +12,7 @@ from ..config import VAULT
 from ..skills import CANDIDATE_MARK, CORE, SKILLS_DIR, parse_frontmatter, today_str
 
 
-def _entry(name: str, text: str) -> dict:
+def _entry(name: str, text: str, used: dict | None = None) -> dict:
     fm = parse_frontmatter(text) or {}
     m = re.search(r"^# (.+)$", text, re.M)
     body = text[m.end():].strip() if m else re.sub(r"\A---.*?---", "", text, flags=re.S).strip()
@@ -20,13 +20,14 @@ def _entry(name: str, text: str) -> dict:
                  if p.strip() and not p.strip().startswith("```")), "")
     tools = [t.strip().strip('"') for t in fm.get("tools") or []] if isinstance(fm.get("tools"), list) else []
     return {"name": name, "title": m.group(1).strip() if m else name,
-            "summary": skills.unquote(fm.get("description") or fm.get("summary")) or para,
+            "summary": skills.unquote(fm.get("description") or fm.get("summary") or fm.get("trigger")) or para,
             "instructions": body, "active": fm.get("status", "active") != "off",
-            "web": "web_search" in tools, "write": any(t in skills.WRITE_TOOLS for t in tools)}
+            "web": "web_search" in tools, "write": any(t in skills.WRITE_TOOLS for t in tools),
+            "created": str(fm.get("created") or ""), "used": (used or {}).get(name, {"count": 0, "last": ""})}
 
 
-def _installed(core: bool) -> list[dict]:
-    return [_entry(p.stem, p.read_text(encoding="utf-8")) for p in sorted(SKILLS_DIR.glob("*.md"))
+def _installed(core: bool, used: dict) -> list[dict]:
+    return [_entry(p.stem, p.read_text(encoding="utf-8"), used) for p in sorted(SKILLS_DIR.glob("*.md"))
             if not p.name.startswith("_") and (p.stem in CORE) == core]
 
 
@@ -36,12 +37,20 @@ def _decided(text: str) -> dict[str, str]:
 
 
 def _candidates(text: str) -> list[skills.SkillDraft]:
+    return [d for d, _ in _with_why(text)]
+
+
+def _with_why(text: str) -> list[tuple[skills.SkillDraft, str]]:
+    """Each candidate with its «Por qué» (the repeated requests behind it), read from its own section."""
     out = []
-    for raw in re.findall(re.escape(CANDIDATE_MARK) + r"(\{.*\}) -->", text):
-        try:
-            out.append(skills.SkillDraft(**json.loads(raw)))
-        except (ValueError, pydantic.ValidationError):
-            continue
+    for sec in re.split(r"(?=^## \d+\. )", text, flags=re.M):
+        for raw in re.findall(re.escape(CANDIDATE_MARK) + r"(\{.*\}) -->", sec):
+            try:
+                d = skills.SkillDraft(**json.loads(raw))
+            except (ValueError, pydantic.ValidationError):
+                continue
+            why = re.search(r"^\*\*Por qué:\*\* (.+)$", sec, re.M)
+            out.append((d, why.group(1).strip() if why else ""))
     return out
 
 
@@ -52,26 +61,53 @@ def _proposed() -> list[dict]:
         if (parse_frontmatter(text) or {}).get("status") != "pending":
             continue
         done = _decided(text)
-        for d in _candidates(text):
+        for d, why in _with_why(text):
             if d.name not in done and not (SKILLS_DIR / f"{d.name}.md").exists():
                 out.append({"name": d.name, "title": d.title, "summary": d.description, "instructions": d.instructions,
-                            "web": d.web, "write": d.write, "file": p.relative_to(VAULT).as_posix(),
+                            "web": d.web, "write": d.write, "why": why, "file": p.relative_to(VAULT).as_posix(),
                             "draft": d.model_dump()})
     return out
 
 
 def list_skills() -> dict:
-    return {"proposed": _proposed(), "mine": _installed(False), "core": _installed(True)}
+    used = skills.usage()
+    return {"proposed": _proposed(), "mine": _installed(False, used), "core": _installed(True, used)}
+
+
+def _draft(draft: dict) -> skills.SkillDraft:
+    try:
+        return skills.SkillDraft(**draft)
+    except pydantic.ValidationError as e:
+        raise ValueError(str(e)) from None
 
 
 def add_skill(draft: dict) -> str:
-    try:
-        d = skills.SkillDraft(**draft)
-    except pydantic.ValidationError as e:
-        raise ValueError(str(e)) from None
+    d = _draft(draft)
     if errs := skills.validate(d):
         raise ValueError("; ".join(errs))
     return skills.install(d, "app: añadida a mano", "app")
+
+
+def update_skill(name: str, draft: dict) -> str:
+    return skills.update(name, _draft(draft))
+
+
+def draft_skill(text: str) -> dict:
+    """Kibo writes a skill from one sentence (local model); nothing is saved until the owner says Guardar."""
+    if not text.strip():
+        raise ValueError("cuéntame en una frase qué quieres que sepa hacer")
+    try:
+        d = skills.draft_local(text.strip()[:1000])
+    except Exception as e:  # noqa: BLE001 — the local model failing is a message for the owner, not a 500
+        raise ValueError(f"No he podido redactarla: {str(e).splitlines()[0][:200]}") from None
+    return skills.normalize(d).model_dump()
+
+
+def parse_skill(text: str, filename: str = "") -> dict:
+    """An imported skill file as a draft for the edit card (saved only with Guardar)."""
+    if not text.strip() or len(text) > 100_000:
+        raise ValueError("el archivo está vacío o es demasiado grande para ser una skill")
+    return skills.parse(text, filename).model_dump()
 
 
 def set_active(name: str, active: bool) -> None:
