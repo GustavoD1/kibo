@@ -62,6 +62,16 @@ class Settings(BaseModel):
     chat: str | None = None  # the chat on screen: switching «Leer en voz alta» on reads its last answer
 
 
+class PlanStepDecide(BaseModel):
+    file: str
+    index: int
+    decision: str
+
+
+class PlanFile(BaseModel):
+    file: str
+
+
 class Upgrade(BaseModel):
     version: str
 
@@ -380,6 +390,16 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/plans")
     def plans():
         return library.list_plans()
+
+    @api.post("/plans/step")
+    def plan_step(b: PlanStepDecide):
+        library.plan_step(b.file, b.index, b.decision)
+        return {"ok": True}
+
+    @api.post("/plans/discard")
+    def discard_plan(b: PlanFile):
+        library.discard_plan(b.file)
+        return {"ok": True}
 
     @api.get("/proposals")
     def proposals():

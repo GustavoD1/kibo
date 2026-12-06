@@ -73,14 +73,45 @@ def add_skill(draft: dict) -> str:
 
 
 def list_plans() -> list[dict]:
+    """Pending plans with every step and its state; `next` is the step the owner acts on from Planes."""
     out = []
     for rel in plans.pending():
         try:
             p = plans.load(rel)
         except (ValueError, OSError, pydantic.ValidationError):
             continue
-        out.append({"file": rel, "goal": p.goal, "summary": plans.summary(p)})
+        left = plans.pending_steps(p)
+        out.append({"file": rel, "goal": p.goal, "summary": plans.summary(p), "next": left[0] if left else None,
+                    "steps": [{"title": s.title, "guide": s.guide, "who": plans.label(s.owner),
+                               "mine": s.owner == plans.OWNER, "status": s.status} for s in p.steps]})
     return out
+
+
+def _plan(file: str) -> "plans.PlanDraft":
+    path = _proposal_path(file)
+    if "-plan-" not in path.name:
+        raise ValueError("eso no es un plan")
+    return plans.load(path.relative_to(VAULT.resolve()).as_posix())
+
+
+def plan_step(file: str, index: int, decision: str) -> None:
+    """From Planes: «Saltar» a step, or «Ya lo he hecho» for one of the owner's own steps."""
+    p = _plan(file)
+    if not 0 <= index < len(p.steps):
+        raise ValueError("ese paso no existe")
+    s = p.steps[index]
+    if decision == "skip" and s.status in ("pending", "failed", "owner"):
+        plans.decide(p, index, "rejected", why="saltado desde la app")
+    elif decision == "done" and s.owner == plans.OWNER and s.status in ("pending", "owner"):
+        plans.decide(p, index, "done", why="hecho por el owner (desde la app)")
+    else:
+        raise ValueError("ese paso no se puede cambiar así")
+
+
+def discard_plan(file: str) -> None:
+    p = _plan(file)
+    for i in plans.pending_steps(p):
+        plans.decide(p, i, "rejected", why="plan descartado desde la app")
 
 
 def list_proposals() -> list[dict]:

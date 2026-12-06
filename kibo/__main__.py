@@ -304,6 +304,22 @@ def resume_plan(session: agent.Session) -> str | None:
     return run_plan(plan, session, executors.get(plan.planner))
 
 
+PLAN_FILE_RE = re.compile(r"propuestas/[\w.-]+-plan-[\w.-]+\.md")
+
+
+def continue_plan(rel: str, session: agent.Session) -> str | None:
+    """«Hacer este paso» in Planes: that plan's next step, already approved by the click; later ones still ask."""
+    if not (VAULT / rel).is_file():
+        ui.warn("Ese plan ya no existe.")
+        return None
+    plan = plans.load(rel)
+    left = plans.pending_steps(plan)
+    if not left:
+        ui.info("A ese plan no le quedan pasos.")
+        return None
+    return run_plan(plan, session, executors.get(plan.planner), approved=left[0])
+
+
 def _run_step(plan, i: int, session: agent.Session) -> tuple[str | None, str]:
     """(answer or None, error) for step i, sent to its owner; records the outcome in the note."""
     s = plan.steps[i]
@@ -336,8 +352,9 @@ def _run_step(plan, i: int, session: agent.Session) -> tuple[str | None, str]:
     return out, ""
 
 
-def run_plan(plan, session: agent.Session, planner=None) -> str | None:
-    """Ask for each pending step in order; a failed step can trigger a replan of what is left."""
+def run_plan(plan, session: agent.Session, planner=None, approved: int | None = None) -> str | None:
+    """Ask for each pending step in order; a failed step can trigger a replan of what is left.
+    `approved`: a step the owner already said yes to (its button in Planes), run without asking again."""
     i = 0
     while i < len(plan.steps):
         s = plan.steps[i]
@@ -357,15 +374,18 @@ def run_plan(plan, session: agent.Session, planner=None) -> str | None:
             ui.warn(f"Depende del paso {', '.join(missing)}, que no está hecho.")
         verb = "¿Lo hago?" if s.owner == plans.LOCAL else f"¿Se lo paso a {who}?"
         extra = "" if s.owner == plans.LOCAL else " · v = ver briefing"
-        while True:
-            choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n", options=[
-                ("s", "Sí"), ("n", "No"), *([("v", "Ver briefing")] if extra else []), ("p", "Parar aquí")])
-            if choice != "v" or s.owner == plans.LOCAL:
-                break
-            try:
-                ui.say(plans.briefing(plan, i, *_folder_files(plans.task(s), session)).text, "dim", (1, 4))
-            except Exception as exc:  # noqa: BLE001
-                ui.error(f"No hay briefing: {exc}")
+        if i == approved:  # its button in Planes was the yes (once: a replanned step asks again)
+            approved, choice = None, "s"
+        else:
+            while True:
+                choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n", options=[
+                    ("s", "Sí"), ("n", "No"), *([("v", "Ver briefing")] if extra else []), ("p", "Parar aquí")])
+                if choice != "v" or s.owner == plans.LOCAL:
+                    break
+                try:
+                    ui.say(plans.briefing(plan, i, *_folder_files(plans.task(s), session)).text, "dim", (1, 4))
+                except Exception as exc:  # noqa: BLE001
+                    ui.error(f"No hay briefing: {exc}")
         if choice == "p":
             break
         if choice not in YES:
@@ -794,7 +814,9 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
         voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
     elif cmd == "/plan":
         with server.model_lock():
-            out = plan_flow(rest.strip(), None, session) if rest.strip() else resume_plan(session)
+            rel = rest.strip()
+            out = (continue_plan(rel, session) if PLAN_FILE_RE.fullmatch(rel)
+                   else plan_flow(rel, None, session) if rel else resume_plan(session))
         session.remember(text, out)
     elif cmd in ("/mal", "/bien"):
         feedback(rest, "negative" if cmd == "/mal" else "positive")
