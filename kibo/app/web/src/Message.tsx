@@ -26,11 +26,11 @@ function Attachment({ chatId, name }: { chatId: string; name: string }) {
   return <span className="fchip"><Icon name={photo ? "photo" : "note"} />{name}</span>;
 }
 
-/** A document Kibo made in this chat: «Descargar» copies it to Downloads and shows it in Finder. */
+/** A document Kibo made in this chat: «Descargar» asks where (the Mac's «Guardar como») and shows it in Finder. */
 function Made({ chatId, name }: { chatId: string; name: string }) {
   const [msg, setMsg] = useState("");
-  const get = () => api(`/api/chats/${chatId}/files/${encodeURIComponent(name)}/download`, { method: "POST" })
-    .then(() => setMsg("Guardado en Descargas"))
+  const get = () => api<{ path?: string; cancelled?: boolean }>(`/api/chats/${chatId}/files/${encodeURIComponent(name)}/download`, { method: "POST" })
+    .then((r) => setMsg(r.path ? `Guardado: ${r.path.replace(/^\/Users\/[^/]+/, "~")}` : ""))
     .catch((e) => setMsg(e instanceof ApiError ? e.detail : "No se pudo descargar"));
   return (
     <span className="fchip made">

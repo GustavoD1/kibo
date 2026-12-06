@@ -101,6 +101,27 @@ def _ver(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
 
 
+SAVE_AS = ["on run argv", 'tell application "System Events"', "activate",
+           'set f to choose file name with prompt "¿Dónde guardo el documento?" default name (item 1 of argv) '
+           "default location (path to downloads folder)", "end tell", "return POSIX path of f", "end run"]
+
+
+def ask_save_path(name: str) -> Path | None:
+    """The Mac's «Guardar como» (it asks itself before replacing a file). None = cancelled; OSError = no dialog."""
+    if sys.platform != "darwin":
+        raise OSError("sin diálogo")
+    cmd = ["osascript", *[a for line in SAVE_AS for a in ("-e", line)], name]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return None
+    if r.returncode == 0 and r.stdout.strip():
+        return Path(r.stdout.strip())
+    if "-128" in r.stderr:  # «Cancelar»
+        return None
+    raise OSError(r.stderr.strip() or "osascript falló")
+
+
 def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     queues: set[asyncio.Queue] = set()
     loop_box: list[asyncio.AbstractEventLoop] = []
@@ -233,14 +254,22 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/chats/{chat_id}/files/{name}/download")
     def download_file(chat_id: str, name: str):
-        """«Descargar» a document Kibo made in the chat: a copy in Downloads, shown in Finder (the app's web view
-        cannot save files itself)."""
-        DOWNLOADS.mkdir(parents=True, exist_ok=True)
+        """«Descargar» a document Kibo made in the chat: the Mac's «Guardar como» asks where (the app's web view
+        cannot save files itself); without that dialog, a copy in Downloads. Either way it is shown in Finder."""
         src = chats.file_path(chat_id, name)
-        out, n = DOWNLOADS / src.name, 1
-        while out.exists():  # never overwrite one the owner already has
-            out, n = DOWNLOADS / f"{src.stem} ({n}){src.suffix}", n + 1
-        shutil.copy2(src, out)
+        try:
+            out = ask_save_path(src.name)
+        except OSError:
+            out = None
+            DOWNLOADS.mkdir(parents=True, exist_ok=True)
+            out, n = DOWNLOADS / src.name, 1
+            while out.exists():  # never overwrite one the owner already has
+                out, n = DOWNLOADS / f"{src.stem} ({n}){src.suffix}", n + 1
+        if out is None:
+            return {"cancelled": True}
+        if out.suffix.lower() != src.suffix.lower():  # the owner typed a name without its extension
+            out = out.with_name(out.name + src.suffix)
+        shutil.copy2(src, out)  # the dialog already asked before replacing an existing file
         if sys.platform == "darwin":
             subprocess.run(["open", "-R", str(out)], check=False)
         return {"path": str(out)}
