@@ -21,6 +21,18 @@ describe("Message", () => {
     expect(screen.getByText("Hecho: app.py.").className).not.toContain("err");
     expect(screen.getByText("Falló x").className).toContain("err");
   });
+  it("the speaker icon reads that answer (by its index); the live answer has none yet", async () => {
+    const f = vi.fn().mockResolvedValue(new Response(JSON.stringify({ reading: true })));
+    vi.stubGlobal("fetch", f);
+    render(<Message msg={kibo} chatId="c" index={3} />);
+    fireEvent.click(screen.getByRole("button", { name: "Leer en voz alta" }));
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    expect(f.mock.calls[0][0]).toBe("/api/chats/c/speak");
+    expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ index: 3 });
+    cleanup();
+    render(<Message msg={kibo} chatId="c" index={-1} />);
+    expect(screen.queryByRole("button", { name: "Leer en voz alta" })).toBeNull();
+  });
   it("Copiar writes the text to the clipboard", () => {
     const writeText = vi.fn();
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

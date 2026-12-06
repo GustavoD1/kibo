@@ -20,22 +20,11 @@ describe("TopBar", () => {
     render(<KiboContext.Provider value={{ state: { ...initial, status }, dispatch: () => {} }}><TopBar /></KiboContext.Provider>);
     expect(document.querySelector(".chip.j")).toBeNull();
   });
-  it("keeps the speak button's accessible name", () => {
+  it("has no read-aloud button: it lives under each answer", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")));
     render(<KiboContext.Provider value={{ state: initial, dispatch: () => {} }}><TopBar /></KiboContext.Provider>);
-    expect(screen.getByRole("button", { name: "Leer en voz alta" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Leer en voz alta" })).toBeNull();
   });
-});
-
-it("switching read-aloud on sends the chat on screen, so its answer is read", async () => {
-  const f = vi.fn(async (u: string, _i?: RequestInit) => new Response(u === "/api/models" ? "[]" : "{}"));
-  vi.stubGlobal("fetch", f);
-  const chat = { id: "c7", title: "t", updated: 1, folder: null, mode: "chat", messages: [], turns: [] } as never;
-  const settings = { model: "auto", speak: false, details: false, web: true };
-  render(<KiboContext.Provider value={{ state: { ...initial, settings, currentChat: chat }, dispatch: () => {} }}><TopBar /></KiboContext.Provider>);
-  fireEvent.click(screen.getByRole("button", { name: "Leer en voz alta" }));
-  await waitFor(() => expect(f.mock.calls.some((c) => c[0] === "/api/settings")).toBe(true));
-  expect(JSON.parse(f.mock.calls.find((c) => c[0] === "/api/settings")![1]!.body as string)).toEqual({ speak: true, chat: "c7" });
 });
 
 describe("TopBar core", () => {

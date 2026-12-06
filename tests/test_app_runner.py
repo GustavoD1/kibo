@@ -508,15 +508,14 @@ def test_a_document_made_in_the_chat_is_attached_to_the_answer(env, monkeypatch)
 
 
 def test_read_aloud_follows_the_switch_whenever_it_moves(env, monkeypatch):
-    """2026-12-06: switched on while Kibo was searching, nothing was read; off and on again did nothing.
-    Now the saved answer of any route is read if the switch is on at the end, and switching it on reads the
-    answer on screen from the top."""
+    """2026-12-06: switched on while Kibo was searching, nothing was read. Now the saved answer of any route is
+    read if the switch (Ajustes) is on at the end."""
     from kibo import voice
     from kibo.app import runner as runner_mod
     runner, events, wait = env
-    spoken, stops = [], []
+    spoken = []
     monkeypatch.setattr(runner_mod, "_speak", spoken.append)
-    monkeypatch.setattr(voice, "stop_speaking", lambda: stops.append(1))
+    monkeypatch.setattr(voice, "stop_speaking", lambda: None)
     monkeypatch.setitem(ui.settings, "speak", False)
     gate = threading.Event()
 
@@ -529,17 +528,32 @@ def test_read_aloud_follows_the_switch_whenever_it_moves(env, monkeypatch):
     chat = chats.new("chat")
     chats.save(chat)
     runner.submit(chat.id, "busca", [])
-    runner.settings(speak=True, chat=chat.id)  # mid-turn: nothing to read yet
+    runner.settings(speak=True)  # mid-turn: nothing to read yet
     assert spoken == []
     gate.set()
     wait()
     assert spoken == ["Aquí tienes"]
-    runner.settings(speak=False, chat=chat.id)
-    n = len(stops)
-    runner.settings(speak=True, chat=chat.id)  # on again: the same answer from the top
-    assert spoken == ["Aquí tienes", "Aquí tienes"] and len(stops) == n + 1
-    runner.settings(speak=True)  # from Ajustes, no chat on screen: nothing to read
-    assert len(spoken) == 2
+
+
+def test_speaker_icon_reads_that_answer_and_a_second_press_stops_it(env, monkeypatch):
+    """2026-12-06: the owner wants to hear an earlier answer, not only the last one."""
+    from kibo import voice
+    from kibo.app import runner as runner_mod
+    runner, _, _ = env
+    spoken, stops = [], []
+    monkeypatch.setattr(runner_mod, "_speak", spoken.append)
+    monkeypatch.setattr(voice, "stop_speaking", lambda: stops.append(1))
+    monkeypatch.setattr(voice, "busy", lambda: True)
+    chat = chats.new("chat")
+    chat.messages = [{"role": "user", "text": "hola"}, {"role": "kibo", "text": "Primera"},
+                     {"role": "user", "text": "otra"}, {"role": "kibo", "text": "Segunda"}]
+    chats.save(chat)
+    assert runner.read_aloud(chat.id, 1) is True and spoken == ["Primera"]
+    assert runner.read_aloud(chat.id, 1) is False and spoken == ["Primera"]  # same one again: stop
+    assert runner.read_aloud(chat.id, 3) is True and spoken == ["Primera", "Segunda"]
+    assert runner.read_aloud(chat.id, None) is False and len(stops) == 4
+    with pytest.raises(ValueError):
+        runner.read_aloud(chat.id, 0)  # the owner's own message
 
 
 def test_switching_off_while_synthesizing_never_starts_the_voice(monkeypatch):

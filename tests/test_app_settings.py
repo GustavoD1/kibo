@@ -11,7 +11,7 @@ H = {"Authorization": "Bearer tok"}
 
 
 class FakeRunner:
-    def settings(self, model=None, speak=None, details=None, chat=None):
+    def settings(self, model=None, speak=None, details=None):
         return dict(ui.settings)
 
     def stop(self):
