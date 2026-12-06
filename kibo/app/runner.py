@@ -35,8 +35,8 @@ def _speak(text: str) -> None:
 
 
 class Runner:
-    # shortcut: la generación ya pedida al servidor del modelo sigue hasta acabar (no hay cancelación en
-    # mlx_lm.server); el siguiente turno espera al lock. Mejorar con streaming y cierre de la conexión si molesta.
+    # shortcut: mlx_lm.server no cancela una generación, así que Parar apaga el servidor si está respondiendo
+    # (el siguiente mensaje lo vuelve a cargar). Mejorar con streaming y cierre de la conexión si la espera molesta.
     def __init__(self, emit: Callable[[dict], None]):
         self._emit = emit
         self._events: list[dict] = []
@@ -140,6 +140,9 @@ class Runner:
                 except KeyboardInterrupt:
                     stopped = True
                 except Exception as exc:  # noqa: BLE001
+                    if self.sink._cancelled:  # the model server was stopped under it: that is Parar, not a failure
+                        stopped = True
+                        return
                     log.exception("turn failed")
                     ui.error(f"Algo falló: {exc}")
             finally:
@@ -199,6 +202,9 @@ class Runner:
             tail = ev[max(i for i, e in enumerate(ev) if e["type"] == "answer") + 1:]
             meta["after"] = [{"type": e["type"], "text": e["text"]} for e in tail if e["type"] in ("ok", "warn", "error")]
             meta["applied"] = [c for e in tail if e["type"] == "changes" for c in e["changes"]]
+        if shown := [e for e in ev if e["type"] == "plan"]:  # the checklist as it ended stays with the answer
+            meta["plan"] = {"title": shown[-1]["title"], "steps": [  # nothing runs once the turn is over: Parar
+                {**s, "status": "stopped" if s["status"] == "running" else s["status"]} for s in shown[-1]["steps"]]}
         made = [c[1:] for c in meta.get("applied", []) if c[:1] == "+" and chat.mode == "chat"]
         made = [n for n in made if (chats.ROOT / "files" / chat.id / n).is_file()]  # a document made in the chat
         chat.messages.append({"role": "kibo", "text": reply, "files": made, "meta": meta})
@@ -296,6 +302,16 @@ class Runner:
             if self._interruptible and t.is_alive():
                 ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(t.ident), ctypes.py_object(KeyboardInterrupt))
                 self._interruptible = False  # one injection per turn
+        # 2026-12-06: «no me dejaba parar en ningún momento». The turn waits on the model's answer and
+        # mlx_lm.server cannot cancel one, so the interrupt only landed minutes later. Stopping the server
+        # mid-answer ends it now (the next question loads the model again, a few seconds).
+        try:
+            cur = server.current() or {}
+            # never the model of another Kibo that is running (the terminal's); one left by a closed app is ours
+            if cur.get("busy") and (cur.get("owner") == os.getpid() or not server._alive(cur.get("owner") or 0)):
+                server.stop()
+        except Exception:  # noqa: BLE001
+            log.warning("could not stop the model server")
         try:
             try:
                 cur = server.current() or {}
