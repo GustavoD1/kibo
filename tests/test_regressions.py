@@ -816,3 +816,51 @@ def test_a_web_skill_searches_what_it_is_about_not_the_last_turn():
         assert skills.web_query("query-vault", "hola") == ""
     finally:
         p.unlink()
+
+
+@pytest.mark.parametrize("q,want", [
+    ("Puedes editarme la skill zz-hola", "zz-hola"), ("mete eso en la skill /zz-hola", "zz-hola"),
+    ("mejora la skill", ""), ("¿qué skills tengo?", None), ("¿qué tiempo hace en Sevilla?", None)])
+def test_which_skill_the_owner_wants_changed(q, want):
+    from kibo import __main__ as chat
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-hola.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-hola", description="Saluda.", instructions="Di hola.")))
+    try:
+        assert chat.skill_to_edit(q) == want
+    finally:
+        p.unlink()
+
+
+def test_a_skill_is_changed_from_the_chat_only_after_the_owners_yes(monkeypatch):
+    """2026-12-06: «Puedes editarme la skill prueba2» → «no tengo la herramienta, cópialo a mano». The owner:
+    Kibo should be able to change it, with the owner confirming; also «mete eso en la skill» after its idea."""
+    from unittest.mock import MagicMock
+
+    from kibo import __main__ as chat
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-hola.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-hola", description="Saluda.", instructions="Di hola.")))
+    (skills.INDEX).write_text(skills.INDEX.read_text() + "\n" + skills._row(skills.SkillDraft(
+        name="zz-hola", description="Saluda.", instructions="x")) + "\n")
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    seen = []
+
+    def drafter(description, fb, before):
+        seen.append((description, fb, before.instructions))
+        return skills.SkillDraft(name="zz-hola", description="Saluda.", instructions="Di buenas tardes.")
+    monkeypatch.setattr(skills, "draft_local", drafter)
+    session = chat.agent.Session()
+    session.turns.append(("¿cómo la mejorarías?", "Que diga buenas tardes."))
+    try:
+        monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "n")
+        chat.handle_one("mete eso en la skill zz-hola", session, None)
+        assert "Di hola." in p.read_text()  # «n»: nothing changes
+        assert seen[0][0] == "Saluda." and "Que diga buenas tardes." in seen[0][1] and seen[0][2] == "Di hola."
+        monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "s" if "guardar" in q else "l")
+        chat.handle_one("cambia la skill zz-hola para que diga buenas tardes", session, None)
+        assert "Di buenas tardes." in p.read_text() and "status: active" in p.read_text()
+    finally:
+        p.unlink(missing_ok=True)

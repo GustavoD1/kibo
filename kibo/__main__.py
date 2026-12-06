@@ -147,11 +147,52 @@ def list_skills_flow() -> str:
     return text
 
 
-def create_skill_flow(text: str) -> None:
-    """Owner asked for a skill: draft → show summary + exact skill.md → save / edit / discard."""
+EDIT_SKILL_RE = re.compile(r"\b(?:ed[ií]t|camb[ií]|modif[ií]c|actualiz|mej[oó]r|m[eé]t[ea]|a[ñn]?[aá]d[ei]|qu[ií]t|"
+                           r"corr[ií]g|renombr)\w*\b[^.?!]{0,60}\bskill\b|"
+                           r"\bskill\b[^.?!]{0,60}\b(?:ed[ií]t|camb[ií]|modif[ií]c|actualiz|mej[oó]r|corr[ií]g|renombr)", re.I)
+POINTS_BACK_RE = re.compile(r"\b(eso|esto|lo que (?:me )?(?:has|dices|propones|acabas)|tu propuesta|tu idea|"
+                            r"lo de antes|lo que te he dicho)\b", re.I)
+
+
+def skill_to_edit(text: str) -> str | None:
+    """«edítame la skill prueba2», «mete eso en la skill /sevilla»: which of the owner's skills to change
+    (2026-12-06: Kibo answered that it could not edit skills). "" when it asks to change a skill without naming
+    one of theirs; None when the message is not about changing a skill."""
+    from . import skills
+    if not EDIT_SKILL_RE.search(text):
+        return None
+    names = sorted((p.stem for p, _ in skills._own()), key=len, reverse=True)
+    return next((n for n in names if re.search(rf"(?<![\w-])/?{re.escape(n)}(?![\w-])", text, re.I)), "")
+
+
+def edit_skill_flow(name: str, text: str, session: agent.Session) -> None:
+    """Change one of the owner's skills from the chat: same draft → preview → save loop as creating one; the
+    owner's «s» saves it. A change that points back («mete eso en la skill») gets Kibo's last answer."""
+    from . import skills
+    own = [p.stem for p, _ in skills._own()]
+    if not own:
+        ui.info("Aún no tienes skills propias que cambiar. Pídeme una: «crea una skill que…».")
+        return
+    if not name:
+        if not ui.interactive():
+            ui.warn("¿Qué skill cambio? Dímelo con su nombre, p. ej. «cambia la skill " + own[0] + "».")
+            return
+        name = ui.ask("¿Qué skill cambio?", "", options=[(n, n) for n in own] + [("", "Ninguna")])
+        if name not in own:
+            ui.info("Vale, no cambio ninguna.")
+            return
+    change = text
+    if POINTS_BACK_RE.search(text) and session.turns:
+        change += f" (se refiere a lo último que le dijo Kibo: «{(session.turns[-1][1] or '')[:1500]}»)"
+    create_skill_flow(text, editing=name, change=change)
+
+
+def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
+    """Owner asked for a skill, or (editing = its name) to change one of theirs: draft → show it → save / change /
+    discard. Nothing is written without the owner's «s»."""
     from . import skills
     if not ui.interactive():
-        ui.warn("Crear skills necesita tu confirmación: pídemelo en el chat de Kibo.")
+        ui.warn(("Cambiar" if editing else "Crear") + " skills necesita tu confirmación: pídemelo en el chat de Kibo.")
         return
     ext = executors.default()
     who = ui.ask("¿Quién redacta la skill?  l = yo, en local (por defecto)"
@@ -159,6 +200,9 @@ def create_skill_flow(text: str) -> None:
                  options=[("l", "Yo, en local"), *([("c", ext.label)] if ext else [])])
     drafter = skills.draft_external if who == "c" and ext and delegate.budget_left() > 0 else skills.draft_local
     draft, fb = None, ""
+    if editing:  # the skill as it is now is the draft; the owner's words are the change
+        draft = skills.parse(skills._own_path(editing).read_text(encoding="utf-8"), f"{editing}.md")
+        draft.name, text, fb = editing, draft.description, change or text
     for _ in range(4):
         err, before = None, draft
         with ui.thinking("Redactando la skill…" if not fb else "Aplicando el cambio…"):
@@ -178,7 +222,7 @@ def create_skill_flow(text: str) -> None:
         if drafter is skills.draft_external:
             agent.log(text, f"Delegated skill draft to {ext.name}", [ext.name], "ok", ext.name,
                       delegate.tokens(text) + 2000)
-        errs = skills.validate(draft)
+        errs = skills.validate(draft, editing=editing)
         # what it does and what Kibo will do, as the owner would read it: no frontmatter, no file (2026-12-06)
         ui.panel(skills.preview(draft), f"{draft.title} · /{draft.name}", "md", subtitle=draft.description)
         if draft.web:
@@ -190,13 +234,17 @@ def create_skill_flow(text: str) -> None:
         choice = ui.ask("¿Es lo que buscas?  s = guardar · e = cambiar algo · n = descartar", "n",
                          options=[("s", "Guardar"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in ("s", "si", "sí") and not errs:
+            if editing:
+                skills.update(editing, draft)
+                ui.ok(f"Skill cambiada. La usaré así a partir de ahora, también con /{draft.name}.")
+                return
             skills.install(draft, "sí (en el chat, tras ver la vista previa)", f"petición del owner: «{text[:120]}»")
             ui.ok(f"Skill guardada. La usaré cuando me lo pidas así, o con /{draft.name}. La encuentras en Skills.")
             return
         if choice in ("e", "s", "si", "sí"):
             fb = ui.ask("¿Qué cambio?") or "; ".join(errs)
             continue
-        ui.info("Descartada, no he guardado nada.")
+        ui.info("Vale, la dejo como estaba." if editing else "Descartada, no he guardado nada.")
         agent.log(text, "Skill draft discarded by owner", ["skills"], "ok")
         return
     ui.warn("Demasiadas vueltas: la descarto. Pídemela de nuevo con más detalle.")
@@ -548,6 +596,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         r.delegate = False
     if r.skill == "create-skill":
         create_skill_flow(text)
+        return None
+    if not force_skill and (name := skill_to_edit(text)) is not None:
+        edit_skill_flow(name, text, session)
         return None
     if r.skill == "save-chat":
         return save_chat_flow(text, session)
