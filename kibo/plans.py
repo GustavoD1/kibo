@@ -60,7 +60,9 @@ class PlanDraft(BaseModel):
 # ---------- understanding the request ----------
 
 PLAN_RE = re.compile(r"^\s*(?:kibo[,:]?\s+)?(?:planif[ií]ca(?:me|lo|la)?|(?:ay[uú]dame\s+a\s+)?planificar|"
-                     r"(?:haz|prepara|gen[eé]ra|cr[eé]a|elabora|dise[ñn]a)(?:me)?\s+un\s+plan|plan[eé]a(?:me|lo)?|"
+                     r"(?:haz|prepara|gen[eé]ra|cr[eé]a|elabora|dise[ñn]a)(?:me)?\s+un\s+plan(?:ning)?|"
+                     r"(?:quiero|necesito)\s+un\s+(?:planning|plan(?=\s+para\b))|"  # not «quiero un plan de pensiones»
+                     r"plan[eé]a(?:me|lo)?|"
                      r"(?:make|create|write)\s+(?:me\s+)?a\s+plan)\b"
                      r"(?:\s+(?:para|de|sobre|c[oó]mo|to|for))?[\s:,]*", re.I)
 

@@ -29,13 +29,16 @@ def _claude_installed(monkeypatch):
     ("Generame un plan para publicitar la app Kibo", "publicitar la app Kibo", None),   # 2026-12-05: answered in chat
     ("créame un plan de marketing para Kibo", "marketing para Kibo", None),
     ("make a plan to launch Kibo", "launch Kibo", None),
+    ("Quiero un planning para publicitar a Kibo", "publicitar a Kibo", None),   # 2026-12-06: answered in chat
+    ("hazme un planning de entrenos", "entrenos", None),
 ])
 def test_plan_requests(q, goal, who):
     assert plans.parse(q) == (goal, who)
 
 
 @pytest.mark.parametrize("q", ["¿qué es la planificación financiera?", "explícame el plan de pensiones",
-                               "pídele a claude que planifique el viaje", "planifica"])
+                               "pídele a claude que planifique el viaje", "planifica",
+                               "quiero un plan de pensiones barato"])
 def test_not_plan_requests(q):
     assert plans.parse(q) is None
 
