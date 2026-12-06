@@ -115,6 +115,9 @@ class AppSink:
     def step(self, i: int, n: int, text: str) -> None:
         self._emit("step", i=i, n=n, text=plain(text))
 
+    def plan(self, title: str, steps: list[dict]) -> None:
+        self._emit("plan", title=plain(title), steps=[{**st, "title": plain(st["title"])} for st in steps])
+
     def panel(self, body: str, title: str = "", kind: str = "text", subtitle: str = "") -> None:
         self._emit("panel", title=plain(title), body=body, kind=kind,
                    subtitle=plain(subtitle))
