@@ -815,7 +815,7 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
         mode, text = mention(text, ui.MODEL_FORCE[ui.settings["model"]])
         with server.model_lock():
             out = handle(text, session, mode)
-        if out and ui.settings["speak"]:
+        if out and ui.settings["speak"] and ui._sink is None:  # the app speaks what it saved (any route)
             from . import voice
             voice.speak(out)
     return session
@@ -1003,7 +1003,7 @@ def main() -> int:
         mode, text = mention(" ".join(args.texto), args.perfil)
         with server.model_lock():
             out = handle(text, session, mode)
-        if out and ui.settings["speak"]:
+        if out and ui.settings["speak"] and ui._sink is None:  # the app speaks what it saved (any route)
             from . import voice
             voice.speak(out)
             voice.wait_speaking()
