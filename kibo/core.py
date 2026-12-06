@@ -1173,6 +1173,8 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
         f"{len(calls)} consulta{'s' if len(calls) != 1 else ''} a la carpeta" if calls else "",
         f"{tokens / 1000:.1f}k tokens en local" if tokens else "") if x)
     output = KIBO_NOTE.sub("\n\n", res.output).strip()  # never let the model announce the owner's «sí»
+    from . import web
+    output, _ = web.keep_real_links(output, web.seen_text(res.all_messages()))
     if folder.staging.changes:
         output = as_proposal(output)
     ui.answer(output, profile.name, time.time() - t0, keep_paths=True, trace=[f"📁 {name}", *calls], extra=extra,

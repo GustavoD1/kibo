@@ -340,6 +340,22 @@ def match(text: str) -> str | None:
     return cands[k - 1]["name"] if 1 <= k <= len(cands) else None
 
 
+CALL_RE = re.compile(r"^Usa la skill «[^»]*»\.?$")
+
+
+def web_query(name: str, text: str) -> str:
+    """What an owner's skill searches on the web: what the skill is about (its description) plus whatever the owner
+    added. Never the earlier turns: «/sevilla» after «te doy permiso» searched «Te doy permiso Sevilla» (2026-12-06)
+    and the model made up the link. "" for anything that is not one of the owner's skills."""
+    sk = next((s for s in dynamic() if s["name"] == name), None)
+    if not sk:
+        return ""
+    about = " ".join(x for x in re.split(r"(?<=[.!?])\s+", sk["description"])
+                     if x and "/" not in x and not re.match(r"(úsal|usal|use it)", x, re.I))
+    extra = "" if CALL_RE.match(text.strip()) else text.strip()
+    return f"{about} {extra}".strip()[:300] or name.replace("-", " ")
+
+
 def slash_names() -> dict[str, str]:
     """Every usable skill (core included, switched-off ones not) for «/name»: name → title."""
     out = {}

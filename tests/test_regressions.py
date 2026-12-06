@@ -742,3 +742,77 @@ def test_asking_for_a_skill_again_does_it_again(monkeypatch):
     finally:
         p.unlink()
     assert "Sigue la conversación" not in seen[0] and "aunque ya lo hicieras antes" in seen[0]
+
+
+# --- links and tools (2026-12-06) ----------------------------------------------------------------------------------
+def test_made_up_links_are_removed_and_said():
+    """The Sevilla skill said «enlace oficial: https://www.sevillafc.es/web/sevilla-fc/club/escudo»: a link in none of
+    the results. Links come from what the model was given, or they go."""
+    from kibo import web
+    seen = "[1] Trámites — https://www.sevilla.org/servicios/movilidad/tramites | [2] Escudo — http://es.wikipedia.org/wiki/Sevilla_FC"
+    out, bad = web.keep_real_links(
+        "Mira [la web](https://www.sevillafc.es/web/sevilla-fc/club/escudo) y https://www.sevilla.org/servicios/movilidad/tramites/ "
+        "o https://es.wikipedia.org/wiki/Sevilla_FC.", seen)
+    assert bad == ["https://www.sevillafc.es/web/sevilla-fc/club/escudo"]
+    assert "sevillafc.es" not in out and "Mira la web y https://www.sevilla.org" in out
+    assert "https://es.wikipedia.org/wiki/Sevilla_FC" in out and "no te doy enlaces inventados" in out
+    assert web.keep_real_links("Sin enlaces.", seen) == ("Sin enlaces.", [])
+
+
+def test_seen_text_is_what_the_model_was_given_not_what_it_said():
+    from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+    from kibo import web
+    msgs = [ModelRequest(parts=[UserPromptPart(content="pregunta https://a.org/x")]),
+            ModelResponse(parts=[ToolCallPart(tool_name="read_note", args={"path": "https://inventada.org"})]),
+            ModelRequest(parts=[ToolReturnPart(tool_name="read_note", content="nota con https://b.org/y", tool_call_id="1")]),
+            ModelResponse(parts=[TextPart(content="final con https://c.org/z")])]
+    seen = web.seen_text(msgs)
+    assert "https://a.org/x" in seen and "https://b.org/y" in seen
+    assert "inventada" not in seen and "https://c.org/z" not in seen
+
+
+def test_tools_giving_up_no_longer_ends_the_reply(monkeypatch):
+    """«/prueba1»: «Tool 'read_note' exceeded max retries count of 4» was the whole answer. The note it wanted did
+    not exist; now read_note says so instead of failing, and if the tools still give up Kibo answers without them."""
+    from kibo import agent, server, trajectory
+    from kibo.config import PROFILES
+    from kibo.router import Route
+    calls = []
+
+    class Fake:
+        def __init__(self, tools):
+            self.tools = tools
+
+        def run_sync(self, prompt, message_history=None):
+            calls.append((self.tools, prompt))
+            if self.tools != []:
+                raise RuntimeError("Tool 'read_note' exceeded max retries count of 4")
+            return type("R", (), {"output": "Hola que tal https://inventado.example/x",
+                                  "all_messages": lambda s: [], "new_messages": lambda s: []})()
+    monkeypatch.setattr(agent, "_agent", lambda profile, skill, thinking, tools=None: Fake(tools))
+    monkeypatch.setattr(server, "ensure", lambda *a, **k: None)
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(trajectory, "record", lambda **k: None)
+    res = agent.run("hola", Route("query-vault", "routine", False, [], tools=["read_note"]),
+                    agent.Choice(PROFILES["diario"], 0), agent.Session())
+    assert [c[0] for c in calls] == [["read_note"], []] and "sin llamarlas" in calls[1][1]
+    assert res.answer.startswith("Hola que tal") and "inventado.example" not in res.answer
+
+
+def test_read_note_of_a_missing_note_is_an_answer_not_an_error():
+    import mcp_server
+    out = mcp_server.read_note("wiki/pruebas/prueba1.md")
+    assert "No se puede leer «wiki/pruebas/prueba1.md»" in out and "No la pidas otra vez" in out
+
+
+def test_a_web_skill_searches_what_it_is_about_not_the_last_turn():
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-sevilla.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-sevilla", web=True, instructions="Búscalo y dámelo.",
+                 description="Proporciona el enlace al escudo del Sevilla FC. Úsala cuando digas /zz-sevilla.")))
+    try:
+        assert skills.web_query("zz-sevilla", "Usa la skill «Zz sevilla».") == "Proporciona el enlace al escudo del Sevilla FC."
+        assert skills.web_query("zz-sevilla", "en grande").endswith("Sevilla FC. en grande")
+        assert skills.web_query("query-vault", "hola") == ""
+    finally:
+        p.unlink()
