@@ -84,7 +84,7 @@ class FakeAgent:
         self.calls.append((prompt, message_history))
         if self.fail:
             raise RuntimeError("Metal OOM\nmore")
-        return type("R", (), {"output": "Es un cuadrado rojo."})()
+        return type("R", (), {"output": "Es un cuadrado rojo.", "all_messages": lambda s: []})()
 
 
 @pytest.fixture

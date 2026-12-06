@@ -591,7 +591,10 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         from . import web
         with ui.thinking("Leyendo el enlace…" if why_web == "has pegado un enlace" else "Buscando en internet…"):
             q0, a0 = session.turns[-1] if session.turns else ("", "")
-            r.web = web.context(text, q0, session.follow_up(text), a0)
+            if own := skills_mod.web_query(r.skill, text):  # a skill searches what it is about, alone
+                r.web = web.context(own)
+            else:
+                r.web = web.context(text, q0, session.follow_up(text), a0)
         if r.web:
             r.reasons.append(f"internet ({why_web}): {len(r.web.urls)} resultados para «{r.web.query}»")
             if web.last_error:  # a pasted link that could not be read
@@ -615,6 +618,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
                 out = None
                 ui.error(f"El modelo de Apple no está disponible: {exc}")
         if out:
+            from . import web
+            out, _ = web.keep_real_links(out, text + (r.web.block if r.web else "") + session.transcript(4000))
             ui.answer(out, "npu", tn.seconds, bad=agent.bad_links(out), trace=["elegido por ti", *r.reasons],
                       urls=r.web.urls if r.web else None, extra="🌐 internet" if r.web else "")
             agent.log(text, "Answered on the Neural Engine (chosen by owner)", ["afm"])
