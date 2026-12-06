@@ -59,6 +59,7 @@ class Settings(BaseModel):
     speak: bool | None = None
     details: bool | None = None
     web: bool | None = None
+    chat: str | None = None  # the chat on screen: switching «Leer en voz alta» on reads its last answer
 
 
 class Upgrade(BaseModel):
@@ -296,7 +297,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/settings")
     def settings(b: Settings):
-        out = runner.settings(b.model, b.speak, b.details)
+        out = runner.settings(b.model, b.speak, b.details, b.chat)
         if b.web is not None:
             update.write_web(b.web, config.SETTINGS_FILE)
             config.WEB_ANSWERS = b.web  # delegate.web_enabled() reads it at call time
