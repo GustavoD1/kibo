@@ -14,7 +14,7 @@ import warnings
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urljoin
 
 import httpx
 
@@ -149,13 +149,19 @@ def fetch(url: str, chars: int = PAGE_CHARS) -> str:
             return ""
         text = trafilatura.extract(r.text, include_comments=False, include_tables=True) or ""
         text = re.sub(r"\[(\d+|nota \d+|cita requerida|citation needed)\]", "", text)  # page footnotes ≠ our [n] citations
-        return re.sub(r"\n{3,}", "\n\n", text).strip()[:chars]
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()[:chars]
+        # 2026-12-06: «el enlace del escudo del Sevilla» got pages, never the crest: a page's text has no images.
+        # Its main image (og:image) is often exactly that, and being in what the model saw it is a real link.
+        meta = trafilatura.extract_metadata(r.text, default_url=str(r.url))
+        image = meta and meta.image and urljoin(str(r.url), meta.image)
+        return f"{text}\nImagen principal de la página: {image}".strip() if image else text
     except Exception:  # noqa: BLE001
         return ""
 
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'«»`|]+")
-NO_MADE_UP = " Da solo enlaces que salgan tal cual aquí; si el que piden no está, dilo y no te lo inventes."
+NO_MADE_UP = (" Da solo enlaces que salgan tal cual aquí; si el que piden no está, dilo y no te lo inventes. Si piden "
+              "una imagen (escudo, logo, foto), da el enlace de su «Imagen principal de la página», no el de la página.")
 
 
 def seen_text(messages) -> str:
