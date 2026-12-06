@@ -315,6 +315,12 @@ def wait_speaking() -> None:
         stop_speaking()
 
 
+def busy() -> bool:
+    """The voice is playing. shortcut: False while Piper is still synthesizing (a second or two), so a second
+    press then starts it again instead of stopping; track synthesis too if that bothers."""
+    return _speaking is not None and _speaking.poll() is None
+
+
 def stop_speaking() -> None:
     global _speaking, _gen
     _gen += 1

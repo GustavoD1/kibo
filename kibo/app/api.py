@@ -68,7 +68,10 @@ class Settings(BaseModel):
     speak: bool | None = None
     details: bool | None = None
     web: bool | None = None
-    chat: str | None = None  # the chat on screen: switching «Leer en voz alta» on reads its last answer
+
+
+class Speak(BaseModel):
+    index: int | None = None  # position of the Kibo message in chat.messages; None stops reading
 
 
 class PlanStepDecide(BaseModel):
@@ -314,6 +317,10 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         ok, msg = record_feedback(b.text, "positive" if positive else "negative", request)
         return {"ok": ok, "message": msg}
 
+    @api.post("/chats/{chat_id}/speak")
+    def speak(chat_id: str, b: Speak):
+        return {"reading": runner.read_aloud(chat_id, b.index)}
+
     @api.get("/chats/{chat_id}/tree")
     def tree(chat_id: str):
         c = chats.load(chat_id)
@@ -345,7 +352,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/settings")
     def settings(b: Settings):
-        out = runner.settings(b.model, b.speak, b.details, b.chat)
+        out = runner.settings(b.model, b.speak, b.details)
         if b.web is not None:
             update.write_web(b.web, config.SETTINGS_FILE)
             config.WEB_ANSWERS = b.web  # delegate.web_enabled() reads it at call time

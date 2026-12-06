@@ -114,12 +114,11 @@ export const loadSettings = (dispatch: Dispatch<Action>) =>
   api<Settings>("/api/settings").then((settings) => dispatch({ type: "settings", settings }));
 
 /** Applies a settings change at once and rolls it back if the server refuses. Returns the error text, or "". */
-/** `extra` goes to the server only, e.g. the chat on screen, whose last answer «Leer en voz alta» starts reading. */
-export async function saveSettings(dispatch: Dispatch<Action>, before: Settings | null, patch: Partial<Settings>, extra: Record<string, unknown> = {}): Promise<string> {
+export async function saveSettings(dispatch: Dispatch<Action>, before: Settings | null, patch: Partial<Settings>): Promise<string> {
   if (!before) return "";
   dispatch({ type: "settings", settings: patch });
   try {
-    await api("/api/settings", { method: "POST", body: JSON.stringify({ ...patch, ...extra }) });
+    await api("/api/settings", { method: "POST", body: JSON.stringify(patch) });
     return "";
   } catch (e) {
     dispatch({ type: "settings", settings: before });

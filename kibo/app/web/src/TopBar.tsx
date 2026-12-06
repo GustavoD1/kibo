@@ -43,11 +43,6 @@ export default function TopBar() {
           {undoErr && <span className="err" role="alert">{undoErr}</span>}
         </span>
       )}
-      <div className="sp">
-        <button className="speak" aria-label="Leer en voz alta" aria-pressed={cfg?.speak ?? false} onClick={() => saveSettings(dispatch, cfg, { speak: !cfg?.speak }, { chat: state.view === "chat" ? state.currentChat?.id : undefined })}>
-          <Icon name="sound" /><span className="speak-t">Leer en voz alta</span>
-        </button>
-      </div>
     </header>
   );
 }
