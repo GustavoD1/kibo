@@ -830,7 +830,7 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
     elif cmd.startswith("/") and cmd[1:] in (names := skills_mod.slash_names()):
         mode = ui.MODEL_FORCE[ui.settings["model"]]
         with server.model_lock():
-            handle(rest.strip() or names[cmd[1:]], session, mode, force_skill=cmd[1:])
+            handle(rest.strip() or f"Usa la skill «{names[cmd[1:]]}».", session, mode, force_skill=cmd[1:])
     elif cmd.startswith("/"):
         ui.warn(f"No conozco {cmd}. Pulsa / para ver los comandos.")
     else:

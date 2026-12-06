@@ -182,7 +182,11 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     instructions = prompt.build(route.skill, today_str())
     meta = dict(request=request, profile=choice.profile.name, model=choice.profile.model, skill=route.skill,
                 weight=route.weight, instructions=instructions, tools=route.tools)
-    follow = session.follow_up(request)  # the subject is in the earlier turns, not in the notes
+    from .skills import dynamic
+    own = route.skill in {sk["name"] for sk in dynamic()}
+    # 2026-12-06: «/prueba1» three times: a short repeat read as a follow-up («no repitas lo que ya dijiste») and
+    # the model did something else each time. Asking for a skill again means doing it again.
+    follow = session.follow_up(request) and not own  # the subject is in the earlier turns, not in the notes
     prompt_text = (with_notes(request) if route.skill == "query-vault" and not route.no_vault and not follow
                    else request)
     if route.no_vault:
@@ -199,6 +203,9 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     if follow:  # 2026-12-04: «háblame en más detalle» got the previous answer pasted again
         prompt_text += ("\n\n(Sigue la conversación: no repitas lo que ya dijiste; ve directo a lo nuevo que pide, "
                         "con datos concretos.)")
+    if own:
+        prompt_text += (f"\n\n(El owner te pide la skill «{route.skill}»: haz exactamente lo que dicen sus "
+                        "instrucciones, aunque ya lo hicieras antes en esta conversación, y nada más.)")
     prompt_text += lang.hint()
     before = _snapshot()
     server.touch(busy=True)

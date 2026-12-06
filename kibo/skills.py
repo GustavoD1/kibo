@@ -199,19 +199,23 @@ def _row(d: SkillDraft) -> str:
 
 
 def update(name: str, d: SkillDraft) -> str:
-    """Rewrite one of the owner's skills from the app's edit card; its name, status and date stay."""
+    """Rewrite one of the owner's skills from the app's edit card; its status and date stay. A new name renames
+    the file (and its /command)."""
     p = _own_path(name)
     fm = parse_frontmatter(p.read_text(encoding="utf-8")) or {}
-    d.name = name
     if errs := validate(d, editing=name):
         raise ValueError("; ".join(errs))
-    p.write_text(render(d, "off" if fm.get("status") == "off" else "active", str(fm.get("created") or "")),
-                 encoding="utf-8")
+    out = SKILLS_DIR / f"{d.name}.md"
+    out.write_text(render(d, "off" if fm.get("status") == "off" else "active", str(fm.get("created") or "")),
+                   encoding="utf-8")
+    if out != p:
+        p.unlink()
     lines = INDEX.read_text(encoding="utf-8").splitlines()
     INDEX.write_text("\n".join(_row(d) if f"`{name}.md`" in l else l for l in lines) + "\n", encoding="utf-8")
     from . import agent
-    agent.log(f"[skill] {name}", f"Edited skill sistema/skills/{name}.md (app, owner's edit)", ["skills"], "ok")
-    return p.relative_to(VAULT).as_posix()
+    renamed = f" (renamed from {name})" if out != p else ""
+    agent.log(f"[skill] {d.name}", f"Edited skill sistema/skills/{d.name}.md{renamed} (app, owner's edit)", ["skills"], "ok")
+    return out.relative_to(VAULT).as_posix()
 
 
 WEB_TOOL_RE = re.compile(r"web_search|websearch|webfetch|web_fetch", re.I)

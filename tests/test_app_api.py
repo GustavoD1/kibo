@@ -304,26 +304,34 @@ def test_status_loaded_label(client, monkeypatch):
         assert r.status_code == 200 and r.json()["loaded"] == bad
 
 
-def test_edit_a_skill_keeps_name_status_and_date(client):
+def test_edit_a_skill_keeps_status_and_date_and_can_rename_it(client):
     """2026-12-06: «Editar» rewrites the skill in place (no delete + create); only the owner's own skills."""
     d = {"name": "zz-editar", "description": "Cuando pida x.", "instructions": "Haz x.", "web": False, "write": False}
     path = VAULT / "sistema" / "skills" / "zz-editar.md"
+    renamed = VAULT / "sistema" / "skills" / "zz-renombrada.md"
     index = VAULT / "sistema" / "skills" / "_index.md"
     try:
         assert client.post("/api/skills", headers=H, json=d).status_code == 200
         client.patch("/api/skills/zz-editar", headers=H, json={"active": False})
         path.write_text(path.read_text().replace(f"created: {skills.today_str()}", "created: 2026-01-02"))
         r = client.put("/api/skills/zz-editar", headers=H,
-                       json={**d, "name": "otro-nombre", "description": "Cuando pida y.", "instructions": "Haz y.", "web": True})
+                       json={**d, "description": "Cuando pida y.", "instructions": "Haz y.", "web": True})
         assert r.status_code == 200, r.text
         text = path.read_text()
         assert "Haz y." in text and "Haz x." not in text and "status: off" in text and "created: 2026-01-02" in text
-        assert "web_search" in text and not (VAULT / "sistema" / "skills" / "otro-nombre.md").exists()
+        assert "web_search" in text
         assert "| Cuando pida y. |" in index.read_text() and "Cuando pida x." not in index.read_text()
         assert client.put("/api/skills/zz-editar", headers=H, json={**d, "instructions": ""}).status_code == 400
+        assert client.put("/api/skills/zz-editar", headers=H, json={**d, "name": "query-vault"}).status_code == 400
         assert client.put("/api/skills/query-vault", headers=H, json=d).status_code == 400
+        # 2026-12-06: the owner wants to rename a skill from Editar
+        r = client.put("/api/skills/zz-editar", headers=H, json={**d, "name": "Zz Renombrada", "description": "Cuando pida y."})
+        assert r.json() == {"file": "sistema/skills/zz-renombrada.md"}
+        assert not path.exists() and "status: off" in renamed.read_text() and "created: 2026-01-02" in renamed.read_text()
+        assert "`zz-renombrada.md`" in index.read_text() and "`zz-editar.md`" not in index.read_text()
     finally:
         path.unlink(missing_ok=True)
+        renamed.unlink(missing_ok=True)
 
 
 def test_import_a_skill_file_is_only_a_draft(client):
