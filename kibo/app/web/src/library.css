@@ -31,3 +31,11 @@
 .lib .lnk { border: 0; background: none; color: var(--jade); padding: 0 0 6px; text-decoration: underline; }
 .lib .pbody { font-size: 14px; color: var(--soft); max-height: 320px; overflow-y: auto; margin-bottom: 8px; }
 .lib .card h2 { overflow-wrap: anywhere; }
+.lib .psteps { margin: 6px 0 4px; padding-left: 22px; font-size: 14px; color: var(--soft); }
+.lib .psteps li { margin: 4px 0; }
+.lib .psteps .ps-done .pt, .lib .psteps .ps-rejected .pt { text-decoration: line-through; opacity: 0.6; }
+.lib .psteps .ps-done::marker { content: "✓  "; color: var(--jade); }
+.lib .psteps li.next { background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; padding: 8px 10px; margin-left: -10px; }
+.lib .psteps li.next .pt { color: var(--txt); font-weight: 600; }
+.lib .psteps .guide { margin: 4px 0 0; font-size: 13px; }
+.lib .psteps .row { justify-content: flex-start; margin-top: 8px; }

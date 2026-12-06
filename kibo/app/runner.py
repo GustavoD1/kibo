@@ -263,7 +263,7 @@ class Runner:
         docs, images = self._attachments(chat.id, files)
         from .. import vision
         if images or vision.stays_on_photo(text, session):  # a follow-up keeps the vision server loaded
-            out = vision.answer(text + docs, images or [Path(p) for p in session.images], session)
+            vision.answer(text + docs, images or [Path(p) for p in session.images], session)
             return
         session.images = []
         self._sessions[chat.id] = (main.run_line(text + docs, session, folder), folder)
