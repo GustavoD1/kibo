@@ -417,7 +417,7 @@ def test_slash_skill_forces_it(monkeypatch):
     monkeypatch.setattr(m, "handle_one", lambda text, session, forced, **k: seen.append((text, k["force_skill"])))
     m.run_line("/daily-close hoy", agent.Session(), None)
     m.run_line("/daily-close", agent.Session(), None)
-    assert seen == [("hoy", "daily-close"), ("Daily close", "daily-close")]
+    assert seen == [("hoy", "daily-close"), ("Usa la skill «Daily close».", "daily-close")]
 
 
 def test_core_turn_after_photo_swaps_back_to_text_server(django, monkeypatch):
@@ -713,3 +713,32 @@ def test_the_new_skill_preview_is_what_it_does_not_its_file(monkeypatch):
     body, title, kind, subtitle = panels[0]
     assert body.strip() == "1. Escríbelo limpio." and title.endswith("/generar-codigo-python-pro")
     assert kind == "md" and subtitle == "Cuando pida código Python" and "---" not in body
+
+
+def test_asking_for_a_skill_again_does_it_again(monkeypatch):
+    """2026-12-06: «/prueba1» three times in a row: only the first answered «Hola, ¿qué tal?»; the repeats were read
+    as follow-ups («no repitas lo que ya dijiste») and it drifted to the fase 5 of Kibo."""
+    from kibo import agent, server, skills, trajectory
+    from kibo.config import PROFILES
+    from kibo.router import route
+    p = skills.SKILLS_DIR / "zz-saluda.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-saluda", description="Cuando diga zz-saluda, saluda.",
+                                                 instructions="Di: Hola, ¿qué tal?")))
+    seen = []
+
+    class Fake:
+        def run_sync(self, prompt, message_history=None):
+            seen.append(prompt)
+            return type("R", (), {"output": "Hola, ¿qué tal?", "all_messages": lambda s: [], "new_messages": lambda s: []})()
+    monkeypatch.setattr(agent, "_agent", lambda *a, **k: Fake())
+    monkeypatch.setattr(server, "ensure", lambda *a, **k: None)
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(trajectory, "record", lambda **k: None)
+    session = agent.Session()
+    session.remember("Usa la skill «Zz saluda».", "Hola, ¿qué tal?")
+    try:
+        r = route("Usa la skill «Zz saluda».", force_skill="zz-saluda")
+        agent.run("Usa la skill «Zz saluda».", r, agent.Choice(PROFILES["diario"], ""), session)
+    finally:
+        p.unlink()
+    assert "Sigue la conversación" not in seen[0] and "aunque ya lo hicieras antes" in seen[0]

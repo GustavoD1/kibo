@@ -95,15 +95,16 @@ describe("SkillsView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cambiar" }));
     expect((screen.getByRole("textbox", { name: /Nombre/ }) as HTMLInputElement).value).toBe("resumen-diario");
   });
-  it("Editar rewrites that skill with PUT and keeps its name", async () => {
+  it("Editar rewrites that skill with PUT, renaming it if the name changes", async () => {
     const f = setup();
     fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
     const name = screen.getByRole("textbox", { name: /Nombre/ }) as HTMLInputElement;
     expect(name.value).toBe("escudo-sevilla");
-    expect(name.disabled).toBe(true);
+    fireEvent.change(name, { target: { value: "escudo-del-sevilla" } });
     expect((screen.getByRole("textbox", { name: /Instrucciones/ }) as HTMLTextAreaElement).value).toBe("Manda **el enlace**");
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(f.mock.calls.some((c) => c[0] === "/api/skills/escudo-sevilla" && c[1]?.method === "PUT")).toBe(true));
+    expect(JSON.parse(f.mock.calls.find((c) => c[1]?.method === "PUT")![1]!.body as string).name).toBe("escudo-del-sevilla");
   });
   it("Probar opens a new chat with /name typed", async () => {
     const dispatch = vi.fn();

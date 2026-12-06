@@ -5,7 +5,7 @@ export type Draft = { name: string; description: string; instructions: string; w
 
 /** A skill is a name, a description and instructions, like a Claude skill (owner, 2026-12-06).
  *  `initial` fills it (Kibo's draft, an imported file, the skill being edited); `edit` names the skill it
- *  rewrites, whose name then stays. The server's `validate` errors come back as a 400 and show inline. */
+ *  rewrites (a new name renames it). The server's `validate` errors come back as a 400 and show inline. */
 export default function SkillForm({ onSaved, onCancel, initial, edit }: { onSaved: () => void; onCancel: () => void; initial?: Draft; edit?: string }) {
   const [v, setV] = useState({ name: initial?.name ?? "", description: initial?.description ?? "", instructions: initial?.instructions ?? "" });
   const [web, setWeb] = useState(initial?.web ?? false);
@@ -24,8 +24,8 @@ export default function SkillForm({ onSaved, onCancel, initial, edit }: { onSave
   };
   return (
     <form className="skillform" onSubmit={save}>
-      <label>Nombre<span className="hint"> {edit ? "(no cambia al editarla)" : "(también la usas escribiendo /nombre)"}</span>
-        <input value={v.name} onChange={set("name")} placeholder="escudo-sevilla" disabled={!!edit} />
+      <label>Nombre<span className="hint"> (también la usas escribiendo /nombre)</span>
+        <input value={v.name} onChange={set("name")} placeholder="escudo-sevilla" />
       </label>
       <label>Descripción<span className="hint"> (qué hace y cuándo usarla: Kibo la elige leyendo esto)</span>
         <textarea rows={2} value={v.description} onChange={set("description")} placeholder="Cuando pida el escudo del Sevilla, le mando el enlace de la imagen." />

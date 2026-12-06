@@ -44,3 +44,5 @@
 .dlg .preview h3 { font-size: 15px; margin: 0 0 4px; }
 .dlg .row .lnk { margin-right: auto; }
 .lib input[hidden] { display: none; }
+.lib .card .row { align-items: center; }
+.lib .card .row .sw + .hint { margin-right: auto; }
