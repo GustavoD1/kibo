@@ -253,27 +253,27 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
 YES = ("s", "si", "sí", "y")
 
 
-def _show_plan(plan, title: str) -> None:
-    ui.panel(plans.summary(plan), f"[bold]{title}[/]",
-             subtitle=f"[dim]planificado por {plans.label(plan.planner)}[/]")
+def _show_plan(plan, running: int = -1) -> None:
+    ui.plan(plan.goal, [{"title": s.title, "who": plans.label(s.owner), "result": s.result,
+                         "status": "running" if i == running else s.status} for i, s in enumerate(plan.steps)])
 
 
-def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", context: str = ""):
-    """Draft (or redraft from step keep+1) until the owner says yes; None if discarded."""
+def _review_plan(goal: str, plan, planner, feedback: str = "", context: str = ""):
+    """Draft (or redraft) until the owner says «Empezar»; None if discarded. The one yes the whole plan needs."""
     for _ in range(6):
         if feedback or plan is None:
             with ui.thinking("Analizando y dividiendo en pasos…" if plan is None else "Rehaciendo el plan…"):
                 try:
-                    plan = plans.draft(goal, context or (plan.context if plan else ""), feedback, plan, planner, keep)
+                    plan = plans.draft(goal, context or (plan.context if plan else ""), feedback, plan, planner)
                 except Exception as exc:  # noqa: BLE001
                     ui.error(f"No he podido planificarlo: {exc}")
                     return None
             if planner:
                 agent.log(goal, f"Delegated plan draft to {planner.name}", [planner.name], "ok", planner.name,
                           delegate.tokens(goal) + 2000)
-        _show_plan(plan, "Plan propuesto" if not keep else f"Plan rehecho desde el paso {keep + 1}")
-        choice = ui.ask("¿Te vale?  s = sí · e = cambiar algo (añadir, quitar, reasignar) · n = descartar", "n",
-                         options=[("s", "Sí"), ("e", "Cambiar algo"), ("n", "Descartar")])
+        _show_plan(plan)
+        choice = ui.ask("¿Empiezo?  s = empezar · e = cambiar algo · n = descartar  (Parar lo detiene cuando quieras)",
+                        "n", options=[("s", "Empezar"), ("e", "Cambiar algo"), ("n", "Descartar")])
         if choice in YES:
             return plan
         if choice in ("e", "editar"):
@@ -285,9 +285,9 @@ def _review_plan(goal: str, plan, planner, keep: int = 0, feedback: str = "", co
     return None
 
 
-
 def plan_flow(goal: str, planner_name: str | None, session: agent.Session) -> str | None:
-    """«planifica X»: analysis → steps with owner and guide → owner's yes → step by step, each with its own yes."""
+    """«planifica X» (2026-12-06, the owner's redesign): the plan is a checklist in this chat. One «Empezar», then
+    every step in order, ticked off as it ends, each one with what the earlier ones gave; Parar stops it."""
     if not ui.interactive():
         ui.warn("Planificar necesita tu confirmación: pídemelo en el chat de Kibo.")
         return None
@@ -308,75 +308,25 @@ def plan_flow(goal: str, planner_name: str | None, session: agent.Session) -> st
     context = "\n".join(ctx.excerpts) + (f"\nArchivos de «{folder}»:\n{files}" if files else "")
     plan = _review_plan(goal, None, planner, context=context)
     if plan is None:
-        ui.info("Descartado, no he guardado nada.")
+        ui.info("Descartado.")
         return None
-    plan.decisions.append(f"{delegate.today_str()}: plan aprobado en la terminal")
-    rel = plans.save(plan)
-    agent.log(goal, f"Plan with {len(plan.steps)} steps approved and saved to {rel}", ["plan"], "ok", proposal=rel)
-    ui.ok(f"Guardado en {ui.human(rel)}. Ahora paso a paso: nada sale sin tu sí.")
-    return run_plan(plan, session, planner)
-
-
-def resume_plan(session: agent.Session) -> str | None:
-    """`/plan` alone: pick up the latest plan with steps left."""
-    open_ = plans.pending()
-    if not open_:
-        ui.info("No hay planes pendientes. Pídeme uno: «planifica …».")
-        return None
-    rel = open_[0]
-    if len(open_) > 1:
-        for k, r in enumerate(open_[:9], 1):
-            ui.say(f"  {k}. {ui.human(r)}")
-        k = ui.ask("¿Cuál retomo?  (número, por defecto 1)", "1")
-        rel = open_[int(k) - 1] if k.isdigit() and 1 <= int(k) <= len(open_[:9]) else rel
-    plan = plans.load(rel)
-    _show_plan(plan, "Plan pendiente")
-    choice = ui.ask("s = seguir · e = cambiar lo que falta · n = dejarlo como está · x = descartar lo que falta", "s",
-                     options=[("s", "Seguir"), ("e", "Cambiar lo que falta"), ("n", "Dejarlo como está"),
-                              ("x", "Descartar lo que falta")])
-    if choice == "x":
-        for i in plans.pending_steps(plan):
-            plans.decide(plan, i, "rejected", why="descartado en la terminal")
-        ui.info("Plan cerrado.")
-        return None
-    if choice in ("e", "editar"):
-        keep = (plans.pending_steps(plan) or [len(plan.steps)])[0]
-        new = _review_plan(plan.goal, plan, executors.get(plan.planner), keep, ui.ask("¿Qué cambio?"))
-        if new is None:
-            return None
-        plan = new
-        plan.decisions.append(f"{delegate.today_str()}: plan cambiado desde el paso {keep + 1} en la terminal")
-        plans.save(plan)
-    elif choice not in YES:
-        return None
-    return run_plan(plan, session, executors.get(plan.planner))
-
-
-PLAN_FILE_RE = re.compile(r"propuestas/[\w.-]+-plan-[\w.-]+\.md")
-
-
-def continue_plan(rel: str, session: agent.Session) -> str | None:
-    """«Hacer este paso» in Planes: that plan's next step, already approved by the click; later ones still ask."""
-    if not (VAULT / rel).is_file():
-        ui.warn("Ese plan ya no existe.")
-        return None
-    plan = plans.load(rel)
-    left = plans.pending_steps(plan)
-    if not left:
-        ui.info("A ese plan no le quedan pasos.")
-        return None
-    return run_plan(plan, session, executors.get(plan.planner), approved=left[0])
+    return run_plan(plan, session)
 
 
 def _run_step(plan, i: int, session: agent.Session) -> tuple[str | None, str]:
-    """(answer or None, error) for step i, sent to its owner; records the outcome in the note."""
+    """(answer or None, error) for step i, sent to its owner; its result stays in the step."""
     s = plan.steps[i]
     text = plans.task(s)
     if s.owner == plans.LOCAL:
-        out = handle_one(text + LOCAL_PART, session, None, local_only=True)
+        out = handle_one(f"{text}\n\n(Paso {i + 1} de {len(plan.steps)} del plan «{plan.goal}»; lo de los pasos "
+                         "anteriores está arriba. Haz solo este paso, ya y completo, sin repetir los anteriores: no puedes "
+                         "preguntarle nada al dueño; si falta un dato, usa uno razonable y dilo.)", session, None, local_only=True,
+                         # 2026-12-06: «redactar la rutina» became a file per step and the chat got «el archivo ya
+                         # tiene la estructura». Only the last step makes a document, and only if one was asked for.
+                         docs=i == len(plan.steps) - 1 and core_wants_doc(plan.goal, session))
         if not out:
             return None, "Kibo no ha dado respuesta en local"
-        plans.decide(plan, i, "done", out[:plans.RESULT_CHARS], why="aprobado, hecho en local")
+        s.status, s.result = "done", out
         return out, ""
     ex = executors.get(s.owner)
     if ex is None:
@@ -387,7 +337,7 @@ def _run_step(plan, i: int, session: agent.Session) -> tuple[str | None, str]:
         return None, f"briefing no enviado: {exc}"
     if not ex.automatic:
         manual_prompt(ex, text, brief=brief)
-        plans.decide(plan, i, "manual", why=f"aprobado, briefing preparado para {ex.label}")
+        s.status = "manual"
         return "", ""
     if not ex.available():
         return None, f"{ex.label} no está instalado o está desactivado"
@@ -396,75 +346,49 @@ def _run_step(plan, i: int, session: agent.Session) -> tuple[str | None, str]:
     out = _external_answer(ex, text, brief, "plan")
     if out is None:
         return None, f"{ex.label} no ha respondido"
-    plans.decide(plan, i, "done", out[:plans.RESULT_CHARS], delegate.result_path(text), f"aprobado, hecho por {ex.label}")
+    s.status, s.result = "done", out
     return out, ""
 
 
-def run_plan(plan, session: agent.Session, planner=None, approved: int | None = None) -> str | None:
-    """Ask for each pending step in order; a failed step can trigger a replan of what is left.
-    `approved`: a step the owner already said yes to (its button in Planes), run without asking again."""
-    i = 0
-    while i < len(plan.steps):
-        s = plan.steps[i]
-        if s.status not in ("pending", "failed"):
-            i += 1
-            continue
-        who = plans.label(s.owner)
-        ui.step(i + 1, len(plan.steps), f"{s.title} → {who}")
-        ui.say(f"      [dim]{s.guide}[/]")
+def core_wants_doc(goal: str, session: agent.Session) -> bool:
+    from . import core
+    return core.wants_write(goal, session.doc_folder)
+
+
+def run_plan(plan, session: agent.Session) -> str | None:
+    """Every step in order, ticked off in the checklist. Kibo's own steps run without asking (the owner said
+    «Empezar» to the whole plan); a step for an external AI still asks (AGENTS.md: delegating is level B); the
+    owner's steps are only marked. A failed step stops the plan. The last answer is the one the chat keeps."""
+    kept = []
+    for i, s in enumerate(plan.steps):
+        ui.check_cancel()  # Parar between steps
         if s.owner == plans.OWNER:
-            ui.info("Esto te toca a ti: lo dejo apuntado en el plan.")
-            plans.decide(plan, i, "owner", why="asignado al owner")
-            i += 1
+            s.status = "owner"
+            _show_plan(plan)
             continue
-        missing = [str(d) for d in s.depends_on if plan.steps[d - 1].status != "done"]
-        if missing:
-            ui.warn(f"Depende del paso {', '.join(missing)}, que no está hecho.")
-        verb = "¿Lo hago?" if s.owner == plans.LOCAL else f"¿Se lo paso a {who}?"
-        extra = "" if s.owner == plans.LOCAL else " · v = ver briefing"
-        if i == approved:  # its button in Planes was the yes (once: a replanned step asks again)
-            approved, choice = None, "s"
-        else:
-            while True:
-                choice = ui.ask(f"{verb}  s = sí · n = no{extra} · p = parar aquí", "n", options=[
-                    ("s", "Sí"), ("n", "No"), *([("v", "Ver briefing")] if extra else []), ("p", "Parar aquí")])
-                if choice != "v" or s.owner == plans.LOCAL:
-                    break
-                try:
-                    ui.say(plans.briefing(plan, i, *_folder_files(plans.task(s), session)).text, "dim", (1, 4))
-                except Exception as exc:  # noqa: BLE001
-                    ui.error(f"No hay briefing: {exc}")
-        if choice == "p":
+        _show_plan(plan, i)
+        if s.owner != plans.LOCAL and ui.ask(f"Paso {i + 1}: ¿se lo paso a {plans.label(s.owner)}?  s = sí · n = no",
+                                             "n", options=[("s", "Sí"), ("n", "No")]) not in YES:
+            s.status = "rejected"
+            _show_plan(plan)
+            continue
+        with ui.answers_kept() as got:
+            out, err = _run_step(plan, i, session)
+        kept += got
+        if out is None:
+            s.status, s.result = "failed", err
+            _show_plan(plan)
+            ui.error(f"El paso {i + 1} ha fallado: {err}. Paro aquí; pídemelo de nuevo si quieres.")
             break
-        if choice not in YES:
-            plans.decide(plan, i, "rejected", why="no aprobado en la terminal")
-            i += 1
-            continue
-        out, err = _run_step(plan, i, session)
-        if out is not None:
+        if out:
             session.remember(plans.task(s), out)
-            i += 1
-            continue
-        plans.decide(plan, i, "failed", err, why=f"falló: {err}")
-        ui.error(f"El paso {i + 1} ha fallado: {err}")
-        choice = ui.ask("r = replanificar lo que queda · c = seguir con el siguiente · p = parar", "p",
-                         options=[("r", "Replanificar"), ("c", "Seguir con el siguiente"), ("p", "Parar")])
-        if choice == "r":
-            new = _review_plan(plan.goal, plan, planner, i,
-                               f"El paso {i + 1} «{s.title}» falló ({err}). Rehaz los pasos que faltan teniéndolo en cuenta.")
-            if new is not None:
-                plan = new
-                plan.decisions.append(f"{delegate.today_str()}: replanificado desde el paso {i + 1} tras un fallo")
-                plans.save(plan)
-                continue
-        if choice == "c":
-            i += 1
-            continue
-        break
-    left = plans.pending_steps(plan)
+        _show_plan(plan)
     done = sum(1 for s in plan.steps if s.status == "done")
-    ui.ok(f"Plan: {done}/{len(plan.steps)} pasos hechos." + (" Lo retomas con /plan." if left else " Terminado."))
-    return f"Plan «{plan.goal}»: {done}/{len(plan.steps)} pasos hechos ({ui.human(plan.file)})."
+    agent.log(plan.goal, f"Plan run in the chat: {done}/{len(plan.steps)} steps done", ["plan"], "ok")
+    if kept:
+        ui.answer(**kept[-1])  # the last step's answer is the plan's answer (its card keeps every step's)
+        return kept[-1]["text"]
+    return f"Plan «{plan.goal}»: {done}/{len(plan.steps)} pasos hechos."
 
 
 def handle(text: str, session: agent.Session, forced: str | None, force_skill: str | None = None) -> str | None:
@@ -590,7 +514,7 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
 
 
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
-               local_only: bool = False, force_skill: str | None = None) -> str | None:
+               local_only: bool = False, force_skill: str | None = None, docs: bool = True) -> str | None:
     r = route(text, force_skill)
     if local_only:  # Kibo's own part of a «tú primero, luego Claude» request: never offer to delegate it
         r.delegate = False
@@ -606,7 +530,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         return list_skills_flow()
     ext = executors.get(forced)
     from . import core
-    if (r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
+    if (docs and r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
             and core.wants_write(text, session.doc_folder)):  # «créame un Word» in the app's chat (2026-12-05)
         return core.document_in_chat(text, session, forced)
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
@@ -870,9 +794,8 @@ def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.S
         voice_turn(session, ui.MODEL_FORCE[ui.settings["model"]], confirm=confirm)
     elif cmd == "/plan":
         with server.model_lock():
-            rel = rest.strip()
-            out = (continue_plan(rel, session) if PLAN_FILE_RE.fullmatch(rel)
-                   else plan_flow(rel, None, session) if rel else resume_plan(session))
+            goal = rest.strip()
+            out = plan_flow(goal, None, session) if goal else ui.info("Dime qué planifico: /plan <objetivo>.")
         session.remember(text, out)
     elif cmd in ("/mal", "/bien"):
         feedback(rest, "negative" if cmd == "/mal" else "positive")

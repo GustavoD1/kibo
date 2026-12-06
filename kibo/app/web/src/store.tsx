@@ -3,7 +3,7 @@ import { api } from "./api";
 import { connectEvents, type KiboEvent } from "./events";
 
 export type Mode = "chat" | "core";
-export type View = "chat" | "skills" | "plans" | "proposals" | "settings";
+export type View = "chat" | "skills" | "proposals" | "settings";
 export type ChatSummary = { id: string; title: string; updated: number; folder: string | null; archived?: boolean };
 export type Chat = ChatSummary & { mode: Mode; messages: any[]; turns: any[] };
 export type Status = {

@@ -74,16 +74,6 @@ class Speak(BaseModel):
     index: int | None = None  # position of the Kibo message in chat.messages; None stops reading
 
 
-class PlanStepDecide(BaseModel):
-    file: str
-    index: int
-    decision: str
-
-
-class PlanFile(BaseModel):
-    file: str
-
-
 class Upgrade(BaseModel):
     version: str
 
@@ -423,20 +413,6 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/skills/candidates/decide")
     def decide_candidate(b: CandidateDecide):
         library.decide_candidate(b.file, b.name, b.decision, b.note)
-        return {"ok": True}
-
-    @api.get("/plans")
-    def plans():
-        return library.list_plans()
-
-    @api.post("/plans/step")
-    def plan_step(b: PlanStepDecide):
-        library.plan_step(b.file, b.index, b.decision)
-        return {"ok": True}
-
-    @api.post("/plans/discard")
-    def discard_plan(b: PlanFile):
-        library.discard_plan(b.file)
         return {"ok": True}
 
     @api.get("/proposals")
