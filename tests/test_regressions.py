@@ -993,3 +993,12 @@ def test_renaming_a_skill_from_the_chat_keeps_every_change(monkeypatch):
     finally:
         p.unlink(missing_ok=True)
         (skills.SKILLS_DIR / "zz-prueba3.md").unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("q", [
+    "Generame un .md que defina una skill que al nombrarla me mande una foto del escudo del sevilla",  # 2026-12-07
+    "Pero quiero que lo crees tu y yo me lo descargo",
+    "hazme un txt con la lista",
+])
+def test_a_file_to_make_in_the_chat(q):
+    assert core.wants_write(q)
