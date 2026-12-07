@@ -763,7 +763,9 @@ WRITE_HERE = re.compile(  # matched against _norm(text): lower case, no accents
     r"cambi\w*|actualiz\w*|anad\w*|agreg\w*|corrig\w*|rellen\w*|pasa(lo|la|me|melo)?|convi[e]?rt\w*|export\w*|"
     r"make|create|write|save|edit|update|fill|turn|put)\b.{0,60}?"
     r"\b(excel|word|pdf|powerpoint|power point|presentacion|diapositivas?|hoja de calculo|spreadsheet|slides?|deck|"
-    r"csv|markdown|docx|xlsx|pptx)\b|"
+    r"csv|markdown|md|txt|json|html|docx|xlsx|pptx)\b|"
+    # «quiero que lo crees tú y yo me lo descargo» after Kibo pasted it in the chat (2026-12-07)
+    r"\b(cre[ae]\w*|gener\w*|haz(me|lo|la)?|make|create)\b.{0,60}?\b(descarg\w*|download\w*)|"
     r"^\W*(y\s+)?(ahora\s+)?(un|una|otro|otra|an?)\s+(excel|word|pdf|powerpoint|presentacion|hoja de calculo)\b|"
     # «hazme un documento (de texto) con…», but not «hazme un resumen del documento» (2026-12-05)
     r"\b(cre[ae]\w*|gener\w*|haz(me)?|escrib\w*|redact\w*|prepar\w*|make|create|write)\s+(me\s+)?(un|una|otro|an?)\s+"
