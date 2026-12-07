@@ -26,6 +26,9 @@ def _claude_installed(monkeypatch):
     ("hazme un plan para aprender Rust con claude", "aprender Rust", "claude"),
     ("kibo, prepara un plan de estudio para el examen", "estudio para el examen", None),
     ("ayúdame a planificar el viaje a Japón", "el viaje a Japón", None),
+    ("Generame un plan para publicitar la app Kibo", "publicitar la app Kibo", None),   # 2026-12-05: answered in chat
+    ("créame un plan de marketing para Kibo", "marketing para Kibo", None),
+    ("make a plan to launch Kibo", "launch Kibo", None),
 ])
 def test_plan_requests(q, goal, who):
     assert plans.parse(q) == (goal, who)
@@ -122,3 +125,41 @@ def test_failed_step_can_be_replanned(monkeypatch):
     out = chat.run_plan(plan, chat.agent.Session())
     assert "falló" in feedback[0] and "Claude no ha respondido" in feedback[0]
     assert out and plans.load(plan.file).steps[0].status == "manual"
+
+
+def test_planes_continues_that_plan_with_the_click_as_its_yes(monkeypatch):
+    """2026-12-06: «Seguir» in Planes opened an empty chat. Now the button runs that plan's next step (the click is
+    the yes) and the steps after it still ask."""
+    plan = _plan(_step("uno"), _step("dos"), _step("tres"), goal="zz plan de planes")
+    plans.save(plan)
+    plans.decide(plan, 0, "done", "ok")
+    chat = _terminal(monkeypatch, ["p"])  # asked only for step 3: stop there
+    done = []
+    monkeypatch.setattr(chat, "handle_one", lambda t, *a, **k: done.append(t) or "hecho")
+    try:
+        chat.continue_plan(plan.file, chat.agent.Session())
+        assert done == [plans.task(plan.steps[1]) + chat.LOCAL_PART]
+        assert [s.status for s in plans.load(plan.file).steps] == ["done", "done", "pending"]
+        assert chat.PLAN_FILE_RE.fullmatch(plan.file) and not chat.PLAN_FILE_RE.fullmatch("migrar a Postgres")
+    finally:
+        (plans.VAULT / plan.file).unlink()
+
+
+def test_planes_skip_done_and_discard():
+    from kibo.app import library
+    plan = _plan(_step("uno"), _step("llamar", plans.OWNER), _step("tres"), goal="zz plan de botones")
+    plans.save(plan)
+    try:
+        e = next(p for p in library.list_plans() if p["file"] == plan.file)
+        assert e["next"] == 0 and [s["status"] for s in e["steps"]] == ["pending"] * 3 and e["steps"][1]["mine"]
+        library.plan_step(plan.file, 0, "skip")
+        with pytest.raises(ValueError):
+            library.plan_step(plan.file, 2, "done")  # «Ya lo he hecho» is only for the owner's own steps
+        library.plan_step(plan.file, 1, "done")
+        assert [s.status for s in plans.load(plan.file).steps] == ["rejected", "done", "pending"]
+        library.discard_plan(plan.file)
+        assert plans.load(plan.file).steps[2].status == "rejected" and plan.file not in plans.pending()
+        with pytest.raises(ValueError):
+            library.plan_step("../kibo.toml", 0, "skip")
+    finally:
+        (plans.VAULT / plan.file).unlink()

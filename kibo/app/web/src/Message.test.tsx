@@ -43,4 +43,13 @@ describe("Message", () => {
     expect(screen.getByRole("link", { name: "uno" }).getAttribute("target")).toBe("_blank");
     expect(document.querySelector(".md img")).toBeNull();
   });
+  it("a document Kibo made in the chat has Descargar, which says the folder it chose", async () => {
+    const f = vi.fn().mockResolvedValue(new Response(JSON.stringify({ path: "/Users/x/Downloads/Informe.docx" })));
+    vi.stubGlobal("fetch", f);
+    render(<Message msg={{ ...kibo, files: ["Informe.docx"] }} chatId="abc" index={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Descargar" }));
+    expect(await screen.findByText("Guardado: ~/Downloads/Informe.docx")).toBeTruthy();
+    expect(f.mock.calls[0][0]).toBe("/api/chats/abc/files/Informe.docx/download");
+  });
 });
+

@@ -1,4 +1,4 @@
-import importlib.metadata
+import kibo
 import subprocess
 
 import pytest
@@ -11,7 +11,7 @@ H = {"Authorization": "Bearer tok"}
 
 
 class FakeRunner:
-    def settings(self, model=None, speak=None, details=None):
+    def settings(self, model=None, speak=None, details=None, chat=None):
         return dict(ui.settings)
 
     def stop(self):
@@ -48,7 +48,7 @@ def test_version_newer(client, monkeypatch):
     monkeypatch.setattr(api, "_editable", lambda: False)
     monkeypatch.setattr(update, "latest", lambda: "9.9.9")
     assert client.get("/api/version", headers=H).json()["newer"] is True
-    monkeypatch.setattr(update, "latest", lambda: importlib.metadata.version("kibo"))
+    monkeypatch.setattr(update, "latest", kibo.version)
     assert client.get("/api/version", headers=H).json()["newer"] is False
 
 
@@ -61,10 +61,12 @@ def test_version_offline(client, monkeypatch):
     assert r.status_code == 200 and r.json()["latest"] is None and "GitHub" in r.json()["error"]
 
 
-def test_version_dev_skips_github(client, monkeypatch):
+def test_version_dev_still_checks_github(client, monkeypatch):
+    """2026-12-05: the development copy had no way to see that a newer release was out."""
     monkeypatch.setattr(api, "_editable", lambda: True)
-    monkeypatch.setattr(update, "latest", lambda: pytest.fail("called GitHub"))
-    assert client.get("/api/version", headers=H).json()["dev"] is True
+    monkeypatch.setattr(update, "latest", lambda: "9.9.9")
+    j = client.get("/api/version", headers=H).json()
+    assert j["dev"] is True and j["newer"] is True
 
 
 def test_update_runs_uv(client, monkeypatch):

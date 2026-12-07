@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 from .. import config, core, memory, npu, skills, ui
+from .. import version as kibo_version
 from .. import server as model_server
 from ..planner import TOOL_DESC
 from . import chats, library, update
@@ -28,6 +30,7 @@ from .runner import Busy, Runner
 
 WEB = Path(__file__).parent / "web"
 MAX_UPLOAD = 50 * 1024 * 1024
+DOWNLOADS = Path.home() / "Downloads"
 
 
 class NewChat(BaseModel):
@@ -56,6 +59,17 @@ class Settings(BaseModel):
     speak: bool | None = None
     details: bool | None = None
     web: bool | None = None
+    chat: str | None = None  # the chat on screen: switching «Leer en voz alta» on reads its last answer
+
+
+class PlanStepDecide(BaseModel):
+    file: str
+    index: int
+    decision: str
+
+
+class PlanFile(BaseModel):
+    file: str
 
 
 class Upgrade(BaseModel):
@@ -95,6 +109,27 @@ def _editable() -> bool:
 
 def _ver(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
+
+
+SAVE_AS = ["on run argv", 'tell application "System Events"', "activate",
+           'set f to choose file name with prompt "¿Dónde guardo el documento?" default name (item 1 of argv) '
+           "default location (path to downloads folder)", "end tell", "return POSIX path of f", "end run"]
+
+
+def ask_save_path(name: str) -> Path | None:
+    """The Mac's «Guardar como» (it asks itself before replacing a file). None = cancelled; OSError = no dialog."""
+    if sys.platform != "darwin":
+        raise OSError("sin diálogo")
+    cmd = ["osascript", *[a for line in SAVE_AS for a in ("-e", line)], name]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return None
+    if r.returncode == 0 and r.stdout.strip():
+        return Path(r.stdout.strip())
+    if "-128" in r.stderr:  # «Cancelar»
+        return None
+    raise OSError(r.stderr.strip() or "osascript falló")
 
 
 def create_app(token: str, runner: Runner | None = None) -> FastAPI:
@@ -155,7 +190,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         if model and isinstance(model, str):  # server.json is unvalidated
             prof = next((x for x in config.PROFILES.values() if x.model == model), None)
             cur = {**cur, "label": (prof and prof.label) or model.split("/")[-1]}
-        return {"version": importlib.metadata.version("kibo"), "free_gb": round(memory.available_gb(), 1),
+        return {"version": kibo_version(), "free_gb": round(memory.available_gb(), 1),
                 "loaded": cur, "npu": npu.available(), "dev": _editable(), "running": runner.running()}
 
     @api.get("/models")
@@ -227,6 +262,28 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     def get_file(chat_id: str, name: str):
         return FileResponse(chats.file_path(chat_id, name))
 
+    @api.post("/chats/{chat_id}/files/{name}/download")
+    def download_file(chat_id: str, name: str):
+        """«Descargar» a document Kibo made in the chat: the Mac's «Guardar como» asks where (the app's web view
+        cannot save files itself); without that dialog, a copy in Downloads. Either way it is shown in Finder."""
+        src = chats.file_path(chat_id, name)
+        try:
+            out = ask_save_path(src.name)
+        except OSError:
+            out = None
+            DOWNLOADS.mkdir(parents=True, exist_ok=True)
+            out, n = DOWNLOADS / src.name, 1
+            while out.exists():  # never overwrite one the owner already has
+                out, n = DOWNLOADS / f"{src.stem} ({n}){src.suffix}", n + 1
+        if out is None:
+            return {"cancelled": True}
+        if out.suffix.lower() != src.suffix.lower():  # the owner typed a name without its extension
+            out = out.with_name(out.name + src.suffix)
+        shutil.copy2(src, out)  # the dialog already asked before replacing an existing file
+        if sys.platform == "darwin":
+            subprocess.run(["open", "-R", str(out)], check=False)
+        return {"path": str(out)}
+
     @api.post("/chats/{chat_id}/messages")
     def message(chat_id: str, b: Message):
         return {"turn": runner.submit(chat_id, b.text, b.files)}
@@ -279,7 +336,7 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.post("/settings")
     def settings(b: Settings):
-        out = runner.settings(b.model, b.speak, b.details)
+        out = runner.settings(b.model, b.speak, b.details, b.chat)
         if b.web is not None:
             update.write_web(b.web, config.SETTINGS_FILE)
             config.WEB_ANSWERS = b.web  # delegate.web_enabled() reads it at call time
@@ -292,14 +349,13 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.get("/version")
     def version():
-        installed, dev = importlib.metadata.version("kibo"), _editable()
+        installed, dev = kibo_version(), _editable()
         out = {"installed": installed, "latest": None, "newer": False, "dev": dev, "error": None}
-        if not dev:
-            try:
-                out["latest"] = update.latest()
-                out["newer"] = _ver(out["latest"]) > _ver(installed)
-            except (RuntimeError, ValueError) as e:
-                out["error"] = str(e)
+        try:  # a development copy also compares: it updates with git, but should know a release is ahead
+            out["latest"] = update.latest()
+            out["newer"] = _ver(out["latest"]) > _ver(installed)
+        except (RuntimeError, ValueError) as e:
+            out["error"] = str(e)
         return out
 
     @api.post("/update")
@@ -334,6 +390,16 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/plans")
     def plans():
         return library.list_plans()
+
+    @api.post("/plans/step")
+    def plan_step(b: PlanStepDecide):
+        library.plan_step(b.file, b.index, b.decision)
+        return {"ok": True}
+
+    @api.post("/plans/discard")
+    def discard_plan(b: PlanFile):
+        library.discard_plan(b.file)
+        return {"ok": True}
 
     @api.get("/proposals")
     def proposals():

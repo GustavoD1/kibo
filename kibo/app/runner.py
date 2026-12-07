@@ -28,6 +28,12 @@ class Busy(Exception):
     """A turn or a recording is already running."""
 
 
+def _speak(text: str) -> None:
+    """Piper takes a second or two: never on the request or the turn's thread."""
+    from .. import voice
+    threading.Thread(target=voice.speak, args=(text,), daemon=True).start()
+
+
 class Runner:
     # shortcut: la generación ya pedida al servidor del modelo sigue hasta acabar (no hay cancelación en
     # mlx_lm.server); el siguiente turno espera al lock. Mejorar con streaming y cierre de la conexión si molesta.
@@ -49,13 +55,20 @@ class Runner:
     def answer(self, qid: str, value: str) -> bool:
         return self.sink.answer_question(qid, value)
 
-    def settings(self, model: str | None = None, speak: bool | None = None, details: bool | None = None) -> dict:
+    def settings(self, model: str | None = None, speak: bool | None = None, details: bool | None = None,
+                 chat: str | None = None) -> dict:
         if model is not None:
             if model not in ui.MODELS:
                 raise ValueError(f"modelo desconocido: {model!r}")
             ui.settings["model"] = model  # set_model would print ok(), which could land in a running turn
         if speak is not None:
+            from .. import voice
             ui.settings["speak"] = speak
+            voice.stop_speaking()  # off cuts it now; on starts the shown answer again from the top
+            if speak and chat and not self._running:  # during a turn, the answer is read when it arrives
+                last = next((m["text"] for m in reversed(chats.load(chat).messages) if m.get("role") == "kibo"), "")
+                if last:
+                    _speak(last)
         if details is not None:
             ui.settings["details"] = details
         return dict(ui.settings)
@@ -123,7 +136,9 @@ class Runner:
         def save():
             if chat and chat.id in self._sessions:
                 try:
-                    self._save(chat, base)
+                    reply = self._save(chat, base)
+                    if reply and ui.settings["speak"] and not (stopped or self.sink._cancelled):
+                        _speak(reply)  # read at the end of every route, with the switch as it is now
                 except Exception as exc:  # noqa: BLE001
                     log.exception("could not save chat")
                     ui.error(f"No he podido guardar el chat: {exc}")
@@ -155,7 +170,7 @@ class Runner:
                 log.exception("turn cleanup failed")
                 i += 1
 
-    def _save(self, chat, base: int) -> None:
+    def _save(self, chat, base: int) -> str:
         try:
             fresh = chats.load(chat.id)
         except KeyError:
@@ -171,9 +186,12 @@ class Runner:
             tail = ev[max(i for i, e in enumerate(ev) if e["type"] == "answer") + 1:]
             meta["after"] = [{"type": e["type"], "text": e["text"]} for e in tail if e["type"] in ("ok", "warn", "error")]
             meta["applied"] = [c for e in tail if e["type"] == "changes" for c in e["changes"]]
-        chat.messages.append({"role": "kibo", "text": reply, "files": [], "meta": meta})
+        made = [c[1:] for c in meta.get("applied", []) if c[:1] == "+" and chat.mode == "chat"]
+        made = [n for n in made if (chats.ROOT / "files" / chat.id / n).is_file()]  # a document made in the chat
+        chat.messages.append({"role": "kibo", "text": reply, "files": made, "meta": meta})
         chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
         chats.save(chat)
+        return reply if answers else ""
 
     def _listen(self, tid: str) -> None:
         from .. import voice
@@ -227,9 +245,11 @@ class Runner:
         if chat.mode == "core" and chat.folder:
             ws = core.open_folder(chat.folder)
             folder = core.Folder(ws, ws.overview())
+        files_dir = chats.ROOT / "files" / chat.id if chat.mode == "chat" else None
         m = chat.messages
         log = [(a["text"], b["text"]) for a, b in zip(m, m[1:]) if a.get("role") == "user" and b.get("role") == "kibo"]
-        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log), folder)
+        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log,
+                                                    files_dir=files_dir), folder)
         return self._sessions[chat.id]
 
     def _turn(self, tid: str, chat, text: str, files: list[str]) -> None:
@@ -243,13 +263,9 @@ class Runner:
         docs, images = self._attachments(chat.id, files)
         from .. import vision
         if images or vision.stays_on_photo(text, session):  # a follow-up keeps the vision server loaded
-            out = vision.answer(text + docs, images or [Path(p) for p in session.images], session)
-            if out and ui.settings["speak"]:  # run_line speaks text turns; this one skips it
-                from .. import voice
-                voice.speak(out)
+            vision.answer(text + docs, images or [Path(p) for p in session.images], session)
             return
         session.images = []
-        # run_line speaks normal turns itself, so the runner does not
         self._sessions[chat.id] = (main.run_line(text + docs, session, folder), folder)
 
     def join(self, timeout: float) -> None:

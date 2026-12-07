@@ -377,10 +377,10 @@ def test_vision_bad_image_frees_runner(env, monkeypatch):
 
 
 def test_photo_answer_is_spoken(photo, monkeypatch):
-    from kibo import voice
+    from kibo.app import runner as runner_mod
     runner, events, wait, chat, d, calls = photo
     spoken = []
-    monkeypatch.setattr(voice, "speak", lambda text: spoken.append(text))
+    monkeypatch.setattr(runner_mod, "_speak", spoken.append)
     monkeypatch.setitem(ui.settings, "speak", True)
     runner.submit(chat.id, "¿qué es?", ["f.jpg"])
     wait()
@@ -485,3 +485,71 @@ def test_an_empty_message_starts_no_turn(env):
         with pytest.raises(ValueError):
             runner.submit(chat.id, text, [])
     assert chats.load(chat.id).messages == [] and events == []
+
+
+def test_a_document_made_in_the_chat_is_attached_to_the_answer(env, monkeypatch):
+    """2026-12-05: «que te salga ahí para descargártelo, como en un chat normal de Claude»."""
+    runner, events, wait = env
+    chat = chats.new("chat")
+    chats.save(chat)
+
+    def run_line(text, session, folder, confirm=None):
+        assert session.files_dir == chats.ROOT / "files" / chat.id
+        session.files_dir.mkdir(parents=True, exist_ok=True)
+        (session.files_dir / "Informe.docx").write_bytes(b"x")
+        ui.answer("Propongo crear Informe.docx", "gemma", 0.1)
+        ui.changes(["+Informe.docx", "+falta.docx"])
+        session.turns.append((text, "x"))
+        return session
+    fake(monkeypatch, run_line)
+    runner.submit(chat.id, "créame un Word", [])
+    wait()
+    assert chats.load(chat.id).messages[1]["files"] == ["Informe.docx"]
+
+
+def test_read_aloud_follows_the_switch_whenever_it_moves(env, monkeypatch):
+    """2026-12-06: switched on while Kibo was searching, nothing was read; off and on again did nothing.
+    Now the saved answer of any route is read if the switch is on at the end, and switching it on reads the
+    answer on screen from the top."""
+    from kibo import voice
+    from kibo.app import runner as runner_mod
+    runner, events, wait = env
+    spoken, stops = [], []
+    monkeypatch.setattr(runner_mod, "_speak", spoken.append)
+    monkeypatch.setattr(voice, "stop_speaking", lambda: stops.append(1))
+    monkeypatch.setitem(ui.settings, "speak", False)
+    gate = threading.Event()
+
+    def run_line(text, session, folder, confirm=None):
+        gate.wait(5)  # «searching»: the owner flips the switch now
+        ui.answer("Aquí tienes", "diario", 0.1)
+        session.turns.append((text, "Aquí tienes"))
+        return session
+    fake(monkeypatch, run_line)
+    chat = chats.new("chat")
+    chats.save(chat)
+    runner.submit(chat.id, "busca", [])
+    runner.settings(speak=True, chat=chat.id)  # mid-turn: nothing to read yet
+    assert spoken == []
+    gate.set()
+    wait()
+    assert spoken == ["Aquí tienes"]
+    runner.settings(speak=False, chat=chat.id)
+    n = len(stops)
+    runner.settings(speak=True, chat=chat.id)  # on again: the same answer from the top
+    assert spoken == ["Aquí tienes", "Aquí tienes"] and len(stops) == n + 1
+    runner.settings(speak=True)  # from Ajustes, no chat on screen: nothing to read
+    assert len(spoken) == 2
+
+
+def test_switching_off_while_synthesizing_never_starts_the_voice(monkeypatch):
+    from kibo import voice
+    started = []
+    monkeypatch.setattr(voice.subprocess, "Popen", lambda *a, **k: started.append(a))
+
+    def synth(*a, **k):
+        voice.stop_speaking()  # the owner switches it off while Piper is still working
+        raise RuntimeError("no piper")  # → the `say` fallback, which must not start either
+    monkeypatch.setattr(voice, "_voice", synth)
+    voice.speak("Hola, esto es largo")
+    assert started == []

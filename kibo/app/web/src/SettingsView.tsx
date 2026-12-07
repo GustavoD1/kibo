@@ -96,12 +96,11 @@ export default function SettingsView() {
       <section className="card">
         <h2>Versión de Kibo</h2>
         <p>{ver ? `Instalada: ${ver.installed}` : "Cargando…"}</p>
-        {ver?.dev ? <p className="hint">Copia de desarrollo: se actualiza con git.</p> : (
-          <div className="row2">
-            <button disabled={busy || !ver} onClick={check}>Buscar actualizaciones</button>
-            {ver?.newer && !done && <><span>Hay una versión nueva: {ver.latest}</span><button className="go" disabled={busy} onClick={() => setConfirm("install")}>Instalar</button></>}
-          </div>
-        )}
+        <div className="row2">
+          <button disabled={busy || !ver} onClick={check}>Buscar actualizaciones</button>
+          {ver?.newer && !done && <><span>Hay una versión nueva: {ver.latest}</span>{!ver.dev && <button className="go" disabled={busy} onClick={() => setConfirm("install")}>Instalar</button>}</>}
+        </div>
+        {ver?.dev && <p className="hint">Copia de desarrollo: se actualiza con git.</p>}
         {done && !inApp() && <p role="status">Reinicia Kibo para usar la nueva versión.</p>}
         {verMsg && <p role="status" className={ver?.error ? "err" : ""}>{verMsg}</p>}
       </section>
