@@ -25,7 +25,7 @@ import sys
 from . import agent, delegate, executors, lang, memory, npu, planner, plans, server, ui
 from . import skills as skills_mod
 from .config import TOOLS_DIR, PROFILES, SAFETY_GB, VAULT
-from .router import LINK_RE, NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
+from .router import EXPLICIT_WEB, LINK_RE, NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
 
 sys.path.insert(0, str(TOOLS_DIR))
 
@@ -519,6 +519,12 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
     return _external_answer(ex, text, brief, "elegido por ti")
 
 
+# 2026-12-07: the attached Word went in the owner's words: split into «1 de 2 / 2 de 2», answered from the web,
+# then forgotten («no tengo acceso a ese Word»). It goes apart, and to the model only on the turns about it.
+DOC_NOTE = ("\n\n(El owner pregunta por el documento adjunto de arriba: responde con lo que pone en él. Si algo no "
+            "lo pone, dilo; no lo inventes.)")
+
+
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
                local_only: bool = False, force_skill: str | None = None, docs: bool = True) -> str | None:
     r = route(text, force_skill)
@@ -535,29 +541,33 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if r.skill == "query-vault" and SKILLS_Q.search(text) and len(text.split()) <= 12:
         return list_skills_flow()
     ext = executors.get(forced)
+    r.docs = session.about_docs(text)
+    ask = text + session.docs + DOC_NOTE if r.docs else text  # what the models get; routing reads only `text`
     from . import core
     if (docs and r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
             and core.wants_write(text, session.doc_folder)):  # «créame un Word» in the app's chat (2026-12-05)
-        return core.document_in_chat(text, session, forced)
+        return core.document_in_chat(ask, session, forced)
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
         if ui.settings["details"]:
             ui.info(f"📁 Miro la carpeta: {session.folder.last_reason}")
         if forced == "npu":
             ui.info("Apple Intelligence no puede mirar archivos: uso un modelo local.")
-        return core.answer_one(text, session, forced)
+        return core.answer_one(ask, session, forced)
     session.core_msgs = None  # what the folder run read is stale after a different kind of turn
     if r.delegate and ext:
-        out = ask_external(ext, text, session, "code")
+        out = ask_external(ext, ask, session, "code")
         if out is not None:
             return out
     if r.delegate:
-        return offer_delegation(text, "code", session)
+        return offer_delegation(ask, "code", session)
     if (ext or forced == "npu") and r.skill != "query-vault":
         ui.info(f"{ext.label if ext else 'Apple Intelligence'} no puede escribir en tus notas: "
                 "para esto decido yo el modelo.")
         forced, ext = None, None
     why_web = ""
-    if not ext and r.skill == "query-vault" and delegate.web_enabled():
+    if r.docs and not EXPLICIT_WEB.search(text):
+        r.reasons.append("respondo con el documento que me has pasado, sin internet")
+    elif not ext and r.skill == "query-vault" and delegate.web_enabled():
         why_web = wants_web(text) or ("sigues hablando de algo actual" if session.last_web and
                                       session.follow_up(text) and not NO_WEB_RE.search(text) else "")
     elif not ext and planner.uses_web(r.skill) and delegate.web_enabled() and not NO_WEB_RE.search(text):
@@ -586,14 +596,14 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             r.reasons.append(f"internet falló: {web.last_error}")
             r.no_web = f"la búsqueda falló ({web.last_error})"
     if ext:
-        out = ask_external(ext, text, session)
+        out = ask_external(ext, ask, session)
         if out is not None:
             return out
         forced = None
     if forced == "npu":
         with ui.Timer() as tn, ui.thinking("Pensando…"):
             try:
-                out = npu.answer_free(text, r.web.block if r.web else "",
+                out = npu.answer_free(ask, r.web.block if r.web else "",
                                      session.transcript(2000) if session.follow_up(text) else "")
             except Exception as exc:  # noqa: BLE001
                 out = None
@@ -624,7 +634,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         if follow:
             r.reasons.append("sigue la conversación")
         if (allow_npu and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
-                and not r.no_vault and not r.think and not r.web and not r.no_web and not follow):
+                and not r.no_vault and not r.think and not r.web and not r.no_web and not follow and not r.docs):
             with ui.thinking("Pensando…"):
                 npu_answer, _ = npu.answer_from_vault(text)
     if npu_answer:
@@ -648,7 +658,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             if loading:
                 server.ensure(choice.profile)
                 st.update(f"[dim]{busy_msg}[/]")
-            res = agent.run(text, r, choice, session)
+            res = agent.run(ask, r, choice, session)
         except Exception as exc:  # noqa: BLE001
             err = exc
     if res:
@@ -668,7 +678,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         agent.log(text, f"Local run failed on {choice.profile.name}: {err}", [], "failed")
     if not local_only and r.skill == "query-vault" and delegate.should_escalate(res.answer if res else None,
                                                                                 res is None):
-        return offer_delegation(text, "general", session)
+        return offer_delegation(ask, "general", session)
     return res.answer if res else None
 
 

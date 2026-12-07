@@ -864,3 +864,50 @@ def test_a_skill_is_changed_from_the_chat_only_after_the_owners_yes(monkeypatch)
         assert "Di buenas tardes." in p.read_text() and "status: active" in p.read_text()
     finally:
         p.unlink(missing_ok=True)
+
+
+# ---------- 2026-12-07: the owner's round in Kibo.app ----------
+
+DOC = ("\n\n[Adjunto: RESUMEN 2 TIS.docx]\nEl nacimiento del fanatismo: el monoteísmo, Akenatón y luego Teodosio. "
+       "Ashoka y la tolerancia; y después las cruzadas.")
+
+
+def _doc_turns(monkeypatch):
+    """handle()/handle_one() up to the local model, which records what it was given."""
+    from kibo import __main__ as chat
+    from kibo import config, npu, web
+    monkeypatch.setattr(config, "WEB_ANSWERS", True)
+    monkeypatch.setattr(npu, "needs_web", lambda q: True)  # the worst case: the sentence alone looks current
+    monkeypatch.setattr(npu, "answer_from_vault", lambda q: pytest.fail("the Apple model has not seen the document"))
+    monkeypatch.setattr(chat.planner, "plan", lambda q: None)
+    monkeypatch.setattr(chat.server, "ensure", lambda p: None)
+    monkeypatch.setattr(chat.delegate, "should_escalate", lambda *a: False)
+    monkeypatch.setattr(agent, "log", lambda *a, **k: None)
+    searched, given = [], []
+    monkeypatch.setattr(web, "context", lambda *a, **k: searched.append(a[0]))
+    monkeypatch.setattr(ui, "step", lambda *a: pytest.fail(f"split into steps: {a}"))
+
+    def run(req, route, choice, session):
+        given.append((req, route.docs))
+        return agent.RunResult("respuesta", [], [], [], "diario", "m", 1.0)
+    monkeypatch.setattr(agent, "run", run)
+    return chat, searched, given
+
+
+def test_an_attached_document_is_read_not_split_or_searched(monkeypatch):
+    """2026-12-07: a Word attached → «1 de 2 / 2 de 2» with pieces of it in the chat, an answer from the web, then
+    another book and author, then «no tengo acceso a ese Word». The document goes apart from the owner's words:
+    never split, no web unless asked, and it stays for the questions about it."""
+    chat, searched, given = _doc_turns(monkeypatch)
+    s = agent.Session(docs=DOC)
+    chat.handle("Dime de que trata este documento y algo interesante al respecto", s, None)
+    assert given[-1] == ("Dime de que trata este documento y algo interesante al respecto" + DOC + chat.DOC_NOTE,
+                         True) and not searched
+    for q in ("De quien es ese libro que trata el word",
+              "Me refiero al word que te he pasado de quien es el libro y como se llama"):
+        chat.handle(q, s, None)
+        assert DOC in given[-1][0] and not searched, q
+    chat.handle("busca en internet quién era Ashoka", s, None)  # asked for the web: it may search
+    assert searched
+    chat.handle("¿Qué tiempo hace hoy en Madrid?", s, None)  # another subject: the document stays out
+    assert DOC not in given[-1][0] and given[-1][1] is False
