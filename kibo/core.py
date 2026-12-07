@@ -1102,6 +1102,7 @@ def document_in_chat(text: str, session, forced_profile: str | None = None) -> s
         root.mkdir(parents=True, exist_ok=True)
         ws = Workspace(root.resolve())
         session.doc_folder = Folder(ws, ws.overview(), label="chat")
+        session.doc_folder.staging.flat = True
     session.folder = session.doc_folder
     try:
         return answer_one(text, session, forced_profile)

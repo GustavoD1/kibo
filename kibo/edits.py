@@ -60,6 +60,7 @@ class Staging:
     ws: Workspace
     changes: dict[str, Change] = field(default_factory=dict)
     web: bool = False                     # written from web results: their [n] marks stay out of documents
+    flat: bool = False                    # the app chat's files: loose files, no folders (the download needs it)
 
     def target(self, rel: str) -> Path:
         p = self.ws.resolve(rel)          # jail, privado/ and secret files, as for reading
@@ -68,6 +69,9 @@ class Staging:
             raise Refused(f"{rel}: no escribo ahí")
         if p.is_dir():
             raise Refused(f"{rel}: es una carpeta; dame la ruta de un archivo")
+        if self.flat and len(parts) > 1:  # 2026-12-07: skill-x/SKILL.md could not be downloaded from the chat
+            raise Refused(f"{rel}: en el chat los archivos van sueltos, sin carpetas; usa solo un nombre de archivo "
+                          "que diga qué es")
         return p
 
     def current(self, rel: str) -> bytes | None:
