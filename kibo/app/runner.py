@@ -47,6 +47,7 @@ class Runner:
         self._interruptible = False
         self._sessions: dict[str, tuple[agent.Session, object]] = {}
         self._finish = threading.Event()
+        self._reading: tuple[str, int] | None = None  # the answer the speaker icon is reading
 
     def _record(self, ev: dict) -> None:
         self._events.append(ev)
@@ -55,8 +56,7 @@ class Runner:
     def answer(self, qid: str, value: str) -> bool:
         return self.sink.answer_question(qid, value)
 
-    def settings(self, model: str | None = None, speak: bool | None = None, details: bool | None = None,
-                 chat: str | None = None) -> dict:
+    def settings(self, model: str | None = None, speak: bool | None = None, details: bool | None = None) -> dict:
         if model is not None:
             if model not in ui.MODELS:
                 raise ValueError(f"modelo desconocido: {model!r}")
@@ -64,14 +64,27 @@ class Runner:
         if speak is not None:
             from .. import voice
             ui.settings["speak"] = speak
-            voice.stop_speaking()  # off cuts it now; on starts the shown answer again from the top
-            if speak and chat and not self._running:  # during a turn, the answer is read when it arrives
-                last = next((m["text"] for m in reversed(chats.load(chat).messages) if m.get("role") == "kibo"), "")
-                if last:
-                    _speak(last)
+            if not speak:
+                voice.stop_speaking()  # off cuts it now
         if details is not None:
             ui.settings["details"] = details
         return dict(ui.settings)
+
+    def read_aloud(self, chat_id: str, index: int | None) -> bool:
+        """The speaker icon under one of Kibo's answers (2026-12-06: any answer, not only the last). Pressing it
+        again while that answer is being read stops it; None just stops. True when it starts reading."""
+        from .. import voice
+        msgs = chats.load(chat_id).messages
+        if index is not None and not (0 <= index < len(msgs) and msgs[index].get("role") == "kibo"):
+            raise ValueError("Ese mensaje no es una respuesta de Kibo")
+        again = self._reading == (chat_id, index) and voice.busy()
+        voice.stop_speaking()
+        self._reading = None
+        if index is None or again:
+            return False
+        self._reading = (chat_id, index)
+        _speak(msgs[index]["text"])
+        return True
 
     def running(self) -> dict | None:
         return self._running

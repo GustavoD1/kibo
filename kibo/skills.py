@@ -4,7 +4,8 @@
   SkillDraft, shows a summary + the exact skill.md, and installs it only after the owner's yes.
 - Nightly candidates: the analyst writes them to propuestas/<date>-skills-candidatas.md; the owner ticks
   "- [x] Instalar" in Obsidian and Kibo installs the ticked ones on its next run.
-- Installed skills carry `keywords` and `tools` in their frontmatter, so routing needs no code change.
+- A skill is name + description + free instructions (2026-12-06). Kibo picks it from the description with the
+  Apple on-device model (older skills also have `keywords`); its `tools` follow from «web» and «write».
 Writes to sistema/skills/ happen only here, only for new files, and only with the owner's approval.
 """
 
@@ -15,7 +16,7 @@ import json
 import re
 import sys
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .config import TOOLS_DIR, VAULT
 
@@ -30,18 +31,40 @@ CANDIDATE_MARK = "<!-- kibo-skill-json:"
 ARCHIVE_DAYS = 7
 
 
+READ_TOOLS = ["semantic_search", "search", "read_note", "list_notes"]
+WRITE_TOOLS = ["write_wiki", "append_line", "append_kibo_log", "new_proposal", "write_proposal", "log_action"]
+
+
 class SkillDraft(BaseModel):
-    name: str = Field(description="kebab-case, 2-4 palabras, en español, p. ej. preparar-examen")
-    title: str = Field(description="Título corto en español")
-    summary: str = Field(description="1-2 frases para el owner: qué hará la skill y cuándo")
-    trigger: str = Field(description="Cuándo se activa, en una frase")
-    keywords: list[str] = Field(description="2-6 frases en minúsculas que el owner diría para pedirla")
-    tools: list[str] = Field(description="Herramientas necesarias, solo de la lista dada")
-    weight: str = Field(description="routine o complex")
-    inputs: list[str] = Field(description="Qué necesita antes de empezar")
-    steps: list[str] = Field(description="3-8 pasos concretos, cada uno una frase imperativa")
-    output: str = Field(description="Qué existe al terminar y qué se le dice al owner")
-    never: list[str] = Field(description="1-4 límites de seguridad de esta skill (nada que el owner quiera que haga)")
+    """A skill is a name, a description and free instructions, like a Claude skill (owner, 2026-12-06: the old
+    form had too many fields). Tools follow from two yes/no questions; Kibo picks the skill from the description."""
+    name: str = Field(description="kebab-case, 1-3 palabras, en español; también es su comando /nombre")
+    description: str = Field(description="1-2 frases: qué hace y cuándo usarla, con lo que diría el owner al pedirla")
+    instructions: str = Field(description="Qué debe hacer Kibo, en texto claro y breve (pasos numerados si ayudan)")
+    web: bool = Field(False, description="true si necesita buscar en internet")
+    write: bool = Field(False, description="true si escribe en las notas del owner")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, v):
+        """Drafts saved with the old fields (summary, trigger, steps, never, tools…) still load."""
+        if not isinstance(v, dict) or "instructions" in v:
+            return v
+        steps = "\n".join(f"{i}. {x}" for i, x in enumerate(v.get("steps") or [], 1))
+        never = "; ".join(v.get("never") or [])
+        tools = v.get("tools") or []
+        return {"name": v.get("name", ""), "description": " ".join(
+                    x for x in (v.get("summary", ""), v.get("trigger", "")) if x).strip(),
+                "instructions": steps + (f"\n\nNunca: {never}." if never else ""),
+                "web": "web_search" in tools, "write": any(t in WRITE_TOOLS for t in tools)}
+
+    @property
+    def title(self) -> str:
+        return self.name.replace("-", " ").strip().capitalize()
+
+    @property
+    def tools(self) -> list[str]:
+        return READ_TOOLS + (WRITE_TOOLS if self.write else []) + (["web_search"] if self.web else [])
 
 
 def tool_names() -> list[str]:
@@ -50,75 +73,56 @@ def tool_names() -> list[str]:
 
 
 def normalize(d: SkillDraft) -> SkillDraft:
-    """Fix what can be fixed silently: slug name, weight, keyword case."""
     d.name = slugify(d.name, 40)
-    if d.weight not in ("routine", "complex"):
-        d.weight = "complex" if d.weight.lower().startswith("comp") else "routine"
-    d.keywords = [k.lower().strip() for k in d.keywords if len(k.strip()) >= 6][:6]
+    d.description, d.instructions = d.description.strip(), d.instructions.strip()
     return d
 
 
-def validate(d: SkillDraft) -> list[str]:
-    """Problems that block installation (empty list = ok). Normalizes the draft in place."""
-    from .router import SKILLS as RULES
+def validate(d: SkillDraft, editing: str = "") -> list[str]:
+    """Problems that block installation (empty list = ok). Normalizes the draft in place. `editing`: the skill
+    being changed, whose own file does not count as a clash."""
     errs = []
+    named = bool(d.name.strip())  # slugify("") invents a name
     normalize(d)
-    if d.name in CORE or (SKILLS_DIR / f"{d.name}.md").exists():
+    if not named:
+        errs.append("ponle un nombre")
+    elif d.name in CORE or (d.name != editing and (SKILLS_DIR / f"{d.name}.md").exists()):
         errs.append(f"ya existe una skill llamada {d.name}")
-    bad = [t for t in d.tools if t not in tool_names()]
-    if bad:
-        errs.append(f"herramientas no válidas: {bad}")
-    elif not d.tools:
-        errs.append("elige al menos una herramienta")
-    if not 2 <= len(d.steps) <= 10:
-        errs.append("necesita entre 2 y 10 pasos")
-    if not d.never:
-        errs.append("añade al menos un límite (algo que nunca debe hacer)")
-    if len(d.keywords) < 2:
-        errs.append("necesita al menos 2 frases de activación de 6+ letras")
-    core_words = {w for _, words in RULES for w in words}
-    clash = [k for k in d.keywords if any(w in k or k in w for w in core_words)]
-    if clash:
-        errs.append(f"frases de activación que ya usan otras skills: {clash}")
+    if not d.description:
+        errs.append("describe qué hace y cuándo usarla")
+    if not d.instructions:
+        errs.append("escribe qué debe hacer Kibo")
     if find_secret(d.model_dump_json()):
         errs.append("contiene algo que parece un secreto")
     return errs
 
 
-def render(d: SkillDraft) -> str:
+def render(d: SkillDraft, status: str = "active", created: str = "") -> str:
     normalize(d)
     q = lambda xs: "[" + ", ".join(json.dumps(x, ensure_ascii=False) for x in xs) + "]"  # noqa: E731
-    lines = ["---", f"name: {d.name}", "type: skill", f"trigger: {d.trigger}", "executor: local", "version: 1",
-             "status: active", f"keywords: {q(d.keywords)}", f"tools: {q(d.tools)}", f"weight: {d.weight}",
-             f"created: {today_str()}", "---", "", f"# {d.title}", "", "## Purpose", d.summary, "", "## Inputs",
-             *[f"- {x}" for x in d.inputs], "", "## Steps", *[f"{i}. {s}" for i, s in enumerate(d.steps, 1)], "",
-             "## Output", d.output, "", "## Never", *[f"- {x}" for x in d.never], ""]
-    return "\n".join(lines)
+    return "\n".join(["---", f"name: {d.name}", f"description: {json.dumps(d.description, ensure_ascii=False)}",
+                      "type: skill", f"status: {status}", f"tools: {q(d.tools)}", f"created: {created or today_str()}",
+                      "---", "", f"# {d.title}", "", d.instructions, ""])
 
 
 def preview(d: SkillDraft) -> str:
-    return (f"Skill «{d.title}» ({d.name})\n{d.summary}\nSe activa con: {', '.join(d.keywords)}\n"
-            f"Herramientas: {', '.join(d.tools)} · tipo: {d.weight}\n\n----- sistema/skills/{d.name}.md -----\n"
-            f"{render(d)}-----")
+    return f"{d.instructions}\n"
 
 
 def _schema_prompt(description: str, feedback: str = "", previous: SkillDraft | None = None) -> str:
-    from .planner import TOOL_DESC
-    tools = "\n".join(f"- {k}: {v}" for k, v in TOOL_DESC.items())
-    rules = ("Reglas: pasos concretos y verificables; escribir solo con write_wiki/append_line/append_kibo_log/"
-             "propuestas; registrar con log_action si escribe. Si la skill necesita información actual o de "
-             "internet, pon web_search en tools y dilo en los pasos. En Never pon solo límites de seguridad que "
-             "tengan sentido para esta skill (p. ej. no inventar datos, no tocar privado/); no prohíbas nada que el "
-             "owner no haya pedido prohibir.")
-    head = (f"Diseña una skill (procedimiento reutilizable) para Kibo, un asistente local sobre un vault de "
-            f"Obsidian. Petición del owner: «{description}».\nHerramientas disponibles:\n{tools}\n{rules}")
+    head = (f"Diseña una skill (un procedimiento reutilizable) para Kibo, el asistente local del owner sobre su vault "
+            f"de Obsidian. Petición del owner: «{description}».\n"
+            "- name: corto, en kebab-case; el owner podrá usarla escribiendo /name.\n"
+            "- description: qué hace y cuándo usarla, en 1-2 frases, con las palabras que diría el owner al pedirla "
+            "(Kibo la elige leyendo esto).\n"
+            "- instructions: lo que Kibo debe hacer, claro y breve; pasos numerados solo si ayudan. Haz exactamente "
+            "lo que pidió el owner: no añadas reglas ni prohibiciones que no pidió.\n"
+            "- web: true solo si necesita información actual o de internet. write: true solo si escribe en sus notas.")
     if not previous:
         return head
     return (f"{head}\n\nBorrador actual:\n{previous.model_dump_json()}\n\n"
-            f"CAMBIO QUE PIDE EL OWNER (manda sobre el borrador y sobre las reglas de arriba): «{feedback}».\n"
-            "Devuelve el borrador con ese cambio aplicado de verdad: añade, quita o reescribe lo que haga falta "
-            "(tools, steps, never, inputs, output, summary) y deja igual todo lo demás. Si el cambio contradice "
-            "algo del borrador (por ejemplo un Never), quita eso.")
+            f"CAMBIO QUE PIDE EL OWNER (manda sobre el borrador): «{feedback}».\n"
+            "Devuelve el borrador con ese cambio aplicado de verdad y deja igual todo lo demás.")
 
 
 def draft_local(description: str, feedback: str = "", previous: SkillDraft | None = None) -> SkillDraft:
@@ -175,44 +179,225 @@ def install(d: SkillDraft, approval: str, source: str) -> str:
     path.write_text(render(d), encoding="utf-8")
     lines = INDEX.read_text(encoding="utf-8").splitlines()
     last_row = max(i for i, l in enumerate(lines) if l.startswith("| ") and "`" in l)
-    lines.insert(last_row + 1, f"| {d.title} | {d.trigger} | local | `{d.name}.md` |")
+    lines.insert(last_row + 1, _row(d))
     INDEX.write_text("\n".join(lines) + "\n", encoding="utf-8")
     prop = VAULT / "propuestas" / f"{today_str()}-skill-{d.name}.md"
     prop.write_text(f"---\ntype: proposal\nkind: skill\nstatus: applied\ncreated: {today_str()}\n"
-                    f"approved: {today_str()}\ntags: [proposal, skill]\n---\n\n# Skill: {d.title}\n\n{d.summary}\n\n"
+                    f"approved: {today_str()}\ntags: [proposal, skill]\n---\n\n# Skill: {d.title}\n\n{d.description}\n\n"
                     f"## Why\n- Origen: {source}.\n\n## Change\n- Nueva skill `sistema/skills/{d.name}.md` "
                     f"(fila añadida a `sistema/skills/_index.md`).\n\n## Decision\nAprobada por el owner el "
-                    f"{today_str()}: «{approval}».\n\n## Result\n- Instalada y activa: se usa con «"
-                    f"{'», «'.join(d.keywords)}».\n", encoding="utf-8")
+                    f"{today_str()}: «{approval}».\n\n## Result\n- Instalada y activa: Kibo la usa cuando lo pidas "
+                    f"así o con /{d.name}.\n", encoding="utf-8")
     from . import agent
     agent.log(f"[skill] {d.name}", f"Installed skill sistema/skills/{d.name}.md ({source}); approval: {approval}",
               ["skills"], "ok", proposal=prop.relative_to(VAULT).as_posix())
     return path.relative_to(VAULT).as_posix()
 
 
-def dynamic() -> list[dict]:
-    """Installed non-core skills with keywords/tools in frontmatter (read on every run, so new ones count)."""
+def _row(d: SkillDraft) -> str:
+    return f"| {d.title} | {d.description.replace('|', '/')} | local | `{d.name}.md` |"
+
+
+def update(name: str, d: SkillDraft) -> str:
+    """Rewrite one of the owner's skills from the app's edit card; its status and date stay. A new name renames
+    the file (and its /command)."""
+    p = _own_path(name)
+    fm = parse_frontmatter(p.read_text(encoding="utf-8")) or {}
+    if errs := validate(d, editing=name):
+        raise ValueError("; ".join(errs))
+    out = SKILLS_DIR / f"{d.name}.md"
+    out.write_text(render(d, "off" if fm.get("status") == "off" else "active", str(fm.get("created") or "")),
+                   encoding="utf-8")
+    if out != p:
+        p.unlink()
+    lines = INDEX.read_text(encoding="utf-8").splitlines()
+    INDEX.write_text("\n".join(_row(d) if f"`{name}.md`" in l else l for l in lines) + "\n", encoding="utf-8")
+    from . import agent
+    renamed = f" (renamed from {name})" if out != p else ""
+    agent.log(f"[skill] {d.name}", f"Edited skill sistema/skills/{d.name}.md{renamed} (app, owner's edit)", ["skills"], "ok")
+    return out.relative_to(VAULT).as_posix()
+
+
+WEB_TOOL_RE = re.compile(r"web_search|websearch|webfetch|web_fetch", re.I)
+WRITE_TOOL_RE = re.compile(r"\b(write|edit|" + "|".join(WRITE_TOOLS) + r")\b", re.I)
+
+
+def parse(text: str, filename: str = "") -> SkillDraft:
+    """A skill file from anywhere (a Claude SKILL.md, another Kibo's skill, one written by hand) as a draft the
+    owner reviews before saving: name and description from the frontmatter, the rest is the instructions."""
+    text = text.replace("\r\n", "\n")
+    fm = _yaml_frontmatter(text)
+    body = re.sub(r"\A---\n.*?\n---\n?", "", text, count=1, flags=re.S).strip()
+    head = re.match(r"# ([^\n]+)\n?", body)
+    if head:
+        body = body[head.end():].strip()
+    stem = re.sub(r"\.md$", "", filename.rsplit("/", 1)[-1], flags=re.I)
+    name = str(fm.get("name") or "").strip() or (head.group(1) if head else "") or ("" if stem.upper() == "SKILL" else stem)
+    para = next((x.strip() for x in re.split(r"\n\s*\n", body) if x.strip() and not x.lstrip().startswith(("#", "```"))), "")
+    tools = fm.get("tools") or fm.get("allowed-tools") or []
+    tools = " ".join(map(str, tools)) if isinstance(tools, list) else str(tools)
+    return SkillDraft(name=slugify(name, 40) if name.strip() else "",
+                      description=" ".join(str(fm.get("description") or fm.get("summary") or fm.get("trigger") or "").split()) or para[:300],
+                      instructions=body, web=bool(WEB_TOOL_RE.search(tools)), write=bool(WRITE_TOOL_RE.search(tools)))
+
+
+def _yaml_frontmatter(text: str) -> dict:
+    """Skills from elsewhere use full YAML (quotes, `description: >` blocks); the vault reader is flat."""
+    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    try:
+        import yaml  # comes with the MLX stack
+        fm = yaml.safe_load(m.group(1)) if m else {}
+        return fm if isinstance(fm, dict) else {}
+    except Exception:  # noqa: BLE001
+        return parse_frontmatter(text) or {}
+
+
+USED_RE = re.compile(r"\bskill (?:/)?([\w-]+)")
+
+
+def usage() -> dict[str, dict]:
+    """name → {count, last}: answers that used a skill, from the action log (not the [skill] install/edit lines).
+    shortcut: counts only answers logged with «skill <name>» (local answers and skill tools), not Claude's."""
+    out: dict[str, dict] = {}
+    for f in sorted((VAULT / "raw" / "actions").glob("*.jsonl")):
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                a = json.loads(line)
+            except ValueError:
+                continue
+            if a.get("kind") != "action" or a.get("outcome") != "ok" or str(a.get("request", "")).startswith("[skill]"):
+                continue
+            names = set(USED_RE.findall(str(a.get("action", "")))) | {
+                m.group(1) for t in a.get("tools") or [] if (m := USED_RE.fullmatch(str(t)))}
+            for n in names:
+                u = out.setdefault(n, {"count": 0, "last": ""})
+                u["count"] += 1
+                u["last"] = max(u["last"], str(a.get("ts", ""))[:10])
+    return out
+
+
+def unquote(v) -> str:
+    """A frontmatter value written with json.dumps (valid YAML for Obsidian) back to plain text."""
+    v = str(v or "").strip()
+    if v.startswith('"'):
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v.strip('"')
+    return v
+
+
+def _own() -> list[tuple]:
+    """(path, frontmatter) of every skill the owner or Kibo made (not the core ones)."""
     out = []
     for p in sorted(SKILLS_DIR.glob("*.md")):
-        if p.name.startswith("_") or p.stem in CORE:
-            continue
-        fm = parse_frontmatter(p.read_text(encoding="utf-8")) or {}
-        if fm.get("status") == "active" and fm.get("keywords"):
-            kws = [k.strip().strip('"').lower() for k in fm["keywords"]]
-            tools = [t.strip().strip('"') for t in fm.get("tools") or []]
-            out.append({"name": p.stem, "keywords": kws, "tools": tools, "trigger": fm.get("trigger", ""),
-                        "weight": fm.get("weight", "routine")})
+        if not p.name.startswith("_") and p.stem not in CORE:
+            out.append((p, parse_frontmatter(p.read_text(encoding="utf-8")) or {}))
     return out
+
+
+def dynamic() -> list[dict]:
+    """Active self-made skills (read on every run, so new ones count). Older ones also carry `keywords`."""
+    out = []
+    for p, fm in _own():
+        if fm.get("status") == "active":
+            kws = [k.strip().strip('"').lower() for k in fm.get("keywords") or []]
+            tools = [t.strip().strip('"') for t in fm.get("tools") or []]
+            out.append({"name": p.stem, "keywords": kws, "tools": tools, "weight": fm.get("weight", "routine"),
+                        "description": unquote(fm.get("description") or fm.get("trigger"))})
+    return out
+
+
+# 11/14 on a Spanish set (2026-12-06), no false match on «¿qué tiempo hace en Sevilla?» with an «escudo del
+# Sevilla» skill: a missed skill costs a /name, a wrong one hijacks a normal question.
+MATCH_INSTRUCTIONS = """You pick which skill, if any, a message asks for. A skill fits only when the message asks \
+for exactly what its description says, in the situation it describes. A message that only shares a topic or a word \
+(a place, a team, a dish, a day) is not a match. Ordinary questions, chat and other requests are 0. When in doubt, 0.
+Reply with the skill's number, or 0."""
+
+
+def match(text: str) -> str | None:
+    """The self-made skill this message asks for: an older skill's keywords, else the Apple on-device model reads
+    the descriptions (only of skills that share a word with the message). Without that model, only /name."""
+    from .router import fold
+    sks, t = dynamic(), fold(text)
+    for sk in sks:
+        if any(fold(k) in t for k in sk["keywords"]):
+            return sk["name"]
+    from . import npu
+    from .core import _words
+    words = _words(text)
+    cands = [sk for sk in sks if sk["description"] and words & _words(f"{sk['name']} {sk['description']}")][:5]
+    if not cands or not npu.available():
+        return None
+    menu = "\n".join(f"{i}. {sk['description']}" for i, sk in enumerate(cands, 1))
+    try:
+        out = npu.ask(f"Skills:\n{menu}\n\nMessage: {text.strip()[:600]}\nNumber:", MATCH_INSTRUCTIONS, timeout=10)
+    except Exception:  # noqa: BLE001
+        return None
+    m = re.search(r"\d+", out)
+    k = int(m.group(0)) if m else 0
+    return cands[k - 1]["name"] if 1 <= k <= len(cands) else None
+
+
+CALL_RE = re.compile(r"^Usa la skill «[^»]*»\.?$")
+
+
+def web_query(name: str, text: str) -> str:
+    """What an owner's skill searches on the web: what the skill is about (its description) plus whatever the owner
+    added. Never the earlier turns: «/sevilla» after «te doy permiso» searched «Te doy permiso Sevilla» (2026-12-06)
+    and the model made up the link. "" for anything that is not one of the owner's skills."""
+    sk = next((s for s in dynamic() if s["name"] == name), None)
+    if not sk:
+        return ""
+    about = " ".join(x for x in re.split(r"(?<=[.!?])\s+", sk["description"])
+                     if x and "/" not in x and not re.match(r"(úsal|usal|use it)", x, re.I))
+    extra = "" if CALL_RE.match(text.strip()) else text.strip()
+    return f"{about} {extra}".strip()[:300] or name.replace("-", " ")
 
 
 def slash_names() -> dict[str, str]:
-    """Every installed skill (core included) for «/name»: name → title (first # heading, else the name)."""
+    """Every usable skill (core included, switched-off ones not) for «/name»: name → title."""
     out = {}
     for p in sorted(SKILLS_DIR.glob("*.md")):
-        if not p.name.startswith("_"):
-            m = re.search(r"^# (.+)$", p.read_text(encoding="utf-8"), re.M)
-            out[p.stem] = m.group(1).strip() if m else p.stem
+        if p.name.startswith("_"):
+            continue
+        text = p.read_text(encoding="utf-8")
+        if p.stem not in CORE and (parse_frontmatter(text) or {}).get("status") == "off":
+            continue
+        m = re.search(r"^# (.+)$", text, re.M)
+        out[p.stem] = m.group(1).strip() if m else p.stem
     return out
+
+
+def _own_path(name: str):
+    p = SKILLS_DIR / f"{name}.md"
+    if name in CORE or name.startswith("_") or not re.fullmatch(r"[\w-]+", name) or not p.is_file():
+        raise ValueError(f"no hay ninguna skill tuya llamada {name}")
+    return p
+
+
+def set_active(name: str, active: bool) -> None:
+    """Switch one of the owner's skills on or off; an off skill keeps its file but Kibo never uses it."""
+    p = _own_path(name)
+    text = p.read_text(encoding="utf-8")
+    status = "active" if active else "off"
+    new, n = re.subn(r"^status:.*$", f"status: {status}", text, count=1, flags=re.M)
+    if not n:
+        new = text.replace("---\n", f"---\nstatus: {status}\n", 1)
+    p.write_text(new, encoding="utf-8")
+    from . import agent
+    agent.log(f"[skill] {name}", f"Skill {'switched on' if active else 'switched off'} (app)", ["skills"], "ok")
+
+
+def delete(name: str) -> None:
+    """Remove one of the owner's skills and its row in the index (the vault's git history keeps it)."""
+    p = _own_path(name)
+    p.unlink()
+    lines = INDEX.read_text(encoding="utf-8").splitlines()
+    INDEX.write_text("\n".join(l for l in lines if f"`{name}.md`" not in l) + "\n", encoding="utf-8")
+    from . import agent
+    agent.log(f"[skill] {name}", f"Deleted skill sistema/skills/{name}.md (app, owner's yes)", ["skills"], "ok")
 
 
 # ---------- nightly candidates ----------
@@ -228,8 +413,7 @@ def write_candidates(day: str, drafts: list[tuple[SkillDraft, str]]) -> str | No
              "Marca `- [x] Instalar` en las que quieras. Kibo las instala en su siguiente ejecución "
              "(o con `kibo --skills`). Las no marcadas se archivan a los 7 días.\n"]
     for i, (d, ev) in enumerate(good, 1):
-        parts.append(f"## {i}. {d.title}\n\n- [ ] Instalar\n\n{d.summary}\n\n**Por qué:** {ev}\n\n"
-                     f"**Se activa con:** {', '.join(d.keywords)} · **Herramientas:** {', '.join(d.tools)}\n\n"
+        parts.append(f"## {i}. {d.title}\n\n- [ ] Instalar\n\n{d.description}\n\n**Por qué:** {ev}\n\n"
                      f"```markdown\n{render(d)}```\n{CANDIDATE_MARK}{d.model_dump_json()} -->\n")
     (VAULT / rel).write_text("\n".join(parts), encoding="utf-8")
     return rel

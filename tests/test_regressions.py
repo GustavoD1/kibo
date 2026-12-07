@@ -255,18 +255,23 @@ def test_uncited_web_answer_still_lists_the_pages(capsys):
 # internet» returned exactly the same skill.
 def _draft(**kw):
     from kibo.skills import SkillDraft
+    return SkillDraft(name=kw.get("name", "generar-codigo-python-pro"), description="Cuando pida código Python",
+                      instructions="1. Escríbelo limpio.", web=kw.get("web", False))
+
+
+def _legacy(**kw):
     base = dict(name="generar-codigo-python-pro", title="Código Python profesional", summary="s", trigger="t",
                 keywords=["escribe código python profesional", "genera script python de calidad"],
                 tools=["semantic_search", "read_note"], weight="complex", inputs=["i"], steps=["a", "b"],
                 output="o", never=["buscar información en internet"])
     base.update(kw)
-    return SkillDraft(**base)
+    return base
 
 
-def test_skill_prompt_does_not_forbid_the_internet_by_default():
+def test_skill_prompt_does_not_add_rules_the_owner_did_not_ask_for():
     from kibo import skills
     p = skills._schema_prompt("quierp crear una skill para escribir codigo python de manera profesional")
-    assert "nada de internet" not in p and "web_search" in p
+    assert "no añadas reglas" in p and "web" in p
 
 
 def test_skill_edit_puts_the_owners_change_first():
@@ -277,17 +282,30 @@ def test_skill_edit_puts_the_owners_change_first():
 
 def test_skills_can_use_the_web():
     from kibo import planner, skills
-    assert "web_search" in skills.tool_names()
-    d = _draft(tools=["semantic_search", "web_search"], never=["inventar datos"])
-    assert not [e for e in skills.validate(d) if "herramientas" in e]
+    assert "web_search" in skills.SkillDraft(**_legacy(tools=["semantic_search", "web_search"])).tools
     assert planner.allowed("x", ["web_search"]) is not None
 
 
-def test_skill_errors_name_the_form_fields_not_the_file_sections():
+def test_a_skill_is_a_name_a_description_and_instructions():
+    """2026-12-06: «demasiados parámetros y pautas»: like a Claude skill."""
     from kibo import skills
-    errs = skills.validate(_draft(tools=[], never=[]))
-    assert "elige al menos una herramienta" in errs
-    assert any("límite" in e for e in errs) and not any("Never" in e for e in errs)
+    d = skills.SkillDraft(name="Escudo Sevilla", description="Cuando pida el escudo del Sevilla: le mando el enlace.",
+                          instructions="Responde solo con el enlace del escudo.")
+    assert not skills.validate(d) and d.name == "escudo-sevilla" and d.title == "Escudo sevilla"
+    text = skills.render(d)
+    for gone in ("trigger", "keywords", "weight", "## Steps", "## Never", "## Inputs", "executor"):
+        assert gone not in text
+    from kibo.vaulttools.lint import parse_frontmatter
+    assert skills.unquote(parse_frontmatter(text)["description"]) == d.description
+    assert d.tools == skills.READ_TOOLS
+    errs = skills.validate(skills.SkillDraft(name="", description="", instructions=""))
+    assert errs == ["ponle un nombre", "describe qué hace y cuándo usarla", "escribe qué debe hacer Kibo"]
+
+
+def test_older_skill_drafts_still_load():
+    from kibo import skills
+    d = skills.SkillDraft(**_legacy(never=["inventar datos"]))
+    assert d.description == "s t" and d.instructions.startswith("1. a\n2. b") and "Nunca: inventar datos" in d.instructions
 
 
 def test_skill_edit_that_changes_nothing_is_retried_then_reported(monkeypatch):
@@ -399,7 +417,7 @@ def test_slash_skill_forces_it(monkeypatch):
     monkeypatch.setattr(m, "handle_one", lambda text, session, forced, **k: seen.append((text, k["force_skill"])))
     m.run_line("/daily-close hoy", agent.Session(), None)
     m.run_line("/daily-close", agent.Session(), None)
-    assert seen == [("hoy", "daily-close"), ("Daily close", "daily-close")]
+    assert seen == [("hoy", "daily-close"), ("Usa la skill «Daily close».", "daily-close")]
 
 
 def test_core_turn_after_photo_swaps_back_to_text_server(django, monkeypatch):
@@ -652,3 +670,197 @@ def test_a_document_about_kibo_does_not_search(monkeypatch):
 def test_every_document_type_reaches_the_document_flow(q, yes):
     """2026-12-05: «no solo Word: los tipos que ya hacía la terminal»."""
     assert core.wants_write(q) is yes
+
+
+def test_kibo_picks_my_skill_from_its_description_and_never_a_switched_off_one(monkeypatch):
+    from kibo import npu, prompt, skills
+    d = skills.SkillDraft(name="escudo-sevilla", description="Cuando pida el escudo del Sevilla, le mando el enlace.",
+                          instructions="Responde solo con el enlace del escudo del Sevilla.")
+    path = skills.SKILLS_DIR / "escudo-sevilla.md"
+    path.write_text(skills.render(d), encoding="utf-8")
+    try:
+        asked = []
+        monkeypatch.setattr(npu, "available", lambda: True)
+        monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: asked.append(q) or "1")
+        assert router.route("mándame el escudo del Sevilla").skill == "escudo-sevilla"
+        assert "Cuando pida el escudo" in asked[0]
+        asked.clear()
+        assert router.route("¿qué es un agujero negro?").skill == "query-vault" and not asked   # no word in common
+        assert prompt.skill_text("escudo-sevilla") == "Responde solo con el enlace del escudo del Sevilla."
+        skills.set_active("escudo-sevilla", False)
+        assert router.route("mándame el escudo del Sevilla").skill == "query-vault"
+        assert "escudo-sevilla" not in skills.slash_names()
+        skills.set_active("escudo-sevilla", True)
+        assert "escudo-sevilla" in skills.slash_names()
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_the_new_skill_preview_is_what_it_does_not_its_file(monkeypatch):
+    """2026-12-06: he did not like the preview (frontmatter, keywords, tools)."""
+    from unittest.mock import MagicMock
+
+    from kibo import __main__ as chat
+    from kibo import skills
+    panels = []
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    monkeypatch.setattr(ui, "panel", lambda body, title="", kind="", subtitle="": panels.append((body, title, kind, subtitle)))
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: "n")
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(skills, "draft_local", lambda *a: _draft())
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    chat.create_skill_flow("Crea una skill para escribir código Python")
+    body, title, kind, subtitle = panels[0]
+    assert body.strip() == "1. Escríbelo limpio." and title.endswith("/generar-codigo-python-pro")
+    assert kind == "md" and subtitle == "Cuando pida código Python" and "---" not in body
+
+
+def test_asking_for_a_skill_again_does_it_again(monkeypatch):
+    """2026-12-06: «/prueba1» three times in a row: only the first answered «Hola, ¿qué tal?»; the repeats were read
+    as follow-ups («no repitas lo que ya dijiste») and it drifted to the fase 5 of Kibo."""
+    from kibo import agent, server, skills, trajectory
+    from kibo.config import PROFILES
+    from kibo.router import route
+    p = skills.SKILLS_DIR / "zz-saluda.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-saluda", description="Cuando diga zz-saluda, saluda.",
+                                                 instructions="Di: Hola, ¿qué tal?")))
+    seen = []
+
+    class Fake:
+        def run_sync(self, prompt, message_history=None):
+            seen.append(prompt)
+            return type("R", (), {"output": "Hola, ¿qué tal?", "all_messages": lambda s: [], "new_messages": lambda s: []})()
+    monkeypatch.setattr(agent, "_agent", lambda *a, **k: Fake())
+    monkeypatch.setattr(server, "ensure", lambda *a, **k: None)
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(trajectory, "record", lambda **k: None)
+    session = agent.Session()
+    session.remember("Usa la skill «Zz saluda».", "Hola, ¿qué tal?")
+    try:
+        r = route("Usa la skill «Zz saluda».", force_skill="zz-saluda")
+        agent.run("Usa la skill «Zz saluda».", r, agent.Choice(PROFILES["diario"], ""), session)
+    finally:
+        p.unlink()
+    assert "Sigue la conversación" not in seen[0] and "aunque ya lo hicieras antes" in seen[0]
+
+
+# --- links and tools (2026-12-06) ----------------------------------------------------------------------------------
+def test_made_up_links_are_removed_and_said():
+    """The Sevilla skill said «enlace oficial: https://www.sevillafc.es/web/sevilla-fc/club/escudo»: a link in none of
+    the results. Links come from what the model was given, or they go."""
+    from kibo import web
+    seen = "[1] Trámites — https://www.sevilla.org/servicios/movilidad/tramites | [2] Escudo — http://es.wikipedia.org/wiki/Sevilla_FC"
+    out, bad = web.keep_real_links(
+        "Mira [la web](https://www.sevillafc.es/web/sevilla-fc/club/escudo) y https://www.sevilla.org/servicios/movilidad/tramites/ "
+        "o https://es.wikipedia.org/wiki/Sevilla_FC.", seen)
+    assert bad == ["https://www.sevillafc.es/web/sevilla-fc/club/escudo"]
+    assert "sevillafc.es" not in out and "Mira la web y https://www.sevilla.org" in out
+    assert "https://es.wikipedia.org/wiki/Sevilla_FC" in out and "no te doy enlaces inventados" in out
+    assert web.keep_real_links("Sin enlaces.", seen) == ("Sin enlaces.", [])
+
+
+def test_seen_text_is_what_the_model_was_given_not_what_it_said():
+    from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+    from kibo import web
+    msgs = [ModelRequest(parts=[UserPromptPart(content="pregunta https://a.org/x")]),
+            ModelResponse(parts=[ToolCallPart(tool_name="read_note", args={"path": "https://inventada.org"})]),
+            ModelRequest(parts=[ToolReturnPart(tool_name="read_note", content="nota con https://b.org/y", tool_call_id="1")]),
+            ModelResponse(parts=[TextPart(content="final con https://c.org/z")])]
+    seen = web.seen_text(msgs)
+    assert "https://a.org/x" in seen and "https://b.org/y" in seen
+    assert "inventada" not in seen and "https://c.org/z" not in seen
+
+
+def test_tools_giving_up_no_longer_ends_the_reply(monkeypatch):
+    """«/prueba1»: «Tool 'read_note' exceeded max retries count of 4» was the whole answer. The note it wanted did
+    not exist; now read_note says so instead of failing, and if the tools still give up Kibo answers without them."""
+    from kibo import agent, server, trajectory
+    from kibo.config import PROFILES
+    from kibo.router import Route
+    calls = []
+
+    class Fake:
+        def __init__(self, tools):
+            self.tools = tools
+
+        def run_sync(self, prompt, message_history=None):
+            calls.append((self.tools, prompt))
+            if self.tools != []:
+                raise RuntimeError("Tool 'read_note' exceeded max retries count of 4")
+            return type("R", (), {"output": "Hola que tal https://inventado.example/x",
+                                  "all_messages": lambda s: [], "new_messages": lambda s: []})()
+    monkeypatch.setattr(agent, "_agent", lambda profile, skill, thinking, tools=None: Fake(tools))
+    monkeypatch.setattr(server, "ensure", lambda *a, **k: None)
+    monkeypatch.setattr(server, "touch", lambda **k: None)
+    monkeypatch.setattr(trajectory, "record", lambda **k: None)
+    res = agent.run("hola", Route("query-vault", "routine", False, [], tools=["read_note"]),
+                    agent.Choice(PROFILES["diario"], 0), agent.Session())
+    assert [c[0] for c in calls] == [["read_note"], []] and "sin llamarlas" in calls[1][1]
+    assert res.answer.startswith("Hola que tal") and "inventado.example" not in res.answer
+
+
+def test_read_note_of_a_missing_note_is_an_answer_not_an_error():
+    import mcp_server
+    out = mcp_server.read_note("wiki/pruebas/prueba1.md")
+    assert "No se puede leer «wiki/pruebas/prueba1.md»" in out and "No la pidas otra vez" in out
+
+
+def test_a_web_skill_searches_what_it_is_about_not_the_last_turn():
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-sevilla.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-sevilla", web=True, instructions="Búscalo y dámelo.",
+                 description="Proporciona el enlace al escudo del Sevilla FC. Úsala cuando digas /zz-sevilla.")))
+    try:
+        assert skills.web_query("zz-sevilla", "Usa la skill «Zz sevilla».") == "Proporciona el enlace al escudo del Sevilla FC."
+        assert skills.web_query("zz-sevilla", "en grande").endswith("Sevilla FC. en grande")
+        assert skills.web_query("query-vault", "hola") == ""
+    finally:
+        p.unlink()
+
+
+@pytest.mark.parametrize("q,want", [
+    ("Puedes editarme la skill zz-hola", "zz-hola"), ("mete eso en la skill /zz-hola", "zz-hola"),
+    ("mejora la skill", ""), ("¿qué skills tengo?", None), ("¿qué tiempo hace en Sevilla?", None)])
+def test_which_skill_the_owner_wants_changed(q, want):
+    from kibo import __main__ as chat
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-hola.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-hola", description="Saluda.", instructions="Di hola.")))
+    try:
+        assert chat.skill_to_edit(q) == want
+    finally:
+        p.unlink()
+
+
+def test_a_skill_is_changed_from_the_chat_only_after_the_owners_yes(monkeypatch):
+    """2026-12-06: «Puedes editarme la skill prueba2» → «no tengo la herramienta, cópialo a mano». The owner:
+    Kibo should be able to change it, with the owner confirming; also «mete eso en la skill» after its idea."""
+    from unittest.mock import MagicMock
+
+    from kibo import __main__ as chat
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-hola.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-hola", description="Saluda.", instructions="Di hola.")))
+    (skills.INDEX).write_text(skills.INDEX.read_text() + "\n" + skills._row(skills.SkillDraft(
+        name="zz-hola", description="Saluda.", instructions="x")) + "\n")
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    seen = []
+
+    def drafter(description, fb, before):
+        seen.append((description, fb, before.instructions))
+        return skills.SkillDraft(name="zz-hola", description="Saluda.", instructions="Di buenas tardes.")
+    monkeypatch.setattr(skills, "draft_local", drafter)
+    session = chat.agent.Session()
+    session.turns.append(("¿cómo la mejorarías?", "Que diga buenas tardes."))
+    try:
+        monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "n")
+        chat.handle_one("mete eso en la skill zz-hola", session, None)
+        assert "Di hola." in p.read_text()  # «n»: nothing changes
+        assert seen[0][0] == "Saluda." and "Que diga buenas tardes." in seen[0][1] and seen[0][2] == "Di hola."
+        monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "s" if "guardar" in q else "l")
+        chat.handle_one("cambia la skill zz-hola para que diga buenas tardes", session, None)
+        assert "Di buenas tardes." in p.read_text() and "status: active" in p.read_text()
+    finally:
+        p.unlink(missing_ok=True)
