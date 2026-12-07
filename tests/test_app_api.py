@@ -378,3 +378,42 @@ def test_proposal_has_body():
         assert "<!--" not in e["body"] and "Queries" not in e["body"]  # the template's comments are not shown
     finally:
         p.unlink()
+
+
+def test_download_asks_where_and_saves_there(client, monkeypatch, tmp_path):
+    """2026-12-06: «Descargar» always went to Downloads; the owner wants to choose where, like any Mac app."""
+    asked, answers = [], [tmp_path / "Mis docs" / "Informe final", None]
+    (tmp_path / "Mis docs").mkdir()
+    monkeypatch.setattr(api, "ask_save_path", lambda name: asked.append(name) or answers.pop(0))
+    monkeypatch.setattr(api.subprocess, "run", lambda *a, **k: None)
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    client.put(f"/api/chats/{c['id']}/files/Informe.docx", headers=H, content=b"doc")
+    r = client.post(f"/api/chats/{c['id']}/files/Informe.docx/download", headers=H).json()
+    assert asked == ["Informe.docx"] and r["path"] == str(tmp_path / "Mis docs" / "Informe final.docx")
+    assert Path(r["path"]).read_bytes() == b"doc"
+    assert client.post(f"/api/chats/{c['id']}/files/Informe.docx/download", headers=H).json() == {"cancelled": True}
+
+
+def test_save_dialog_cancel_and_failure(monkeypatch):
+    import subprocess as sp
+    monkeypatch.setattr(api.sys, "platform", "darwin")
+    out = {"r": sp.CompletedProcess([], 1, "", "execution error: User canceled. (-128)")}
+    monkeypatch.setattr(api.subprocess, "run", lambda cmd, **k: out["r"])
+    assert api.ask_save_path("a.docx") is None
+    out["r"] = sp.CompletedProcess([], 0, "/Users/x/a.docx\n", "")
+    assert api.ask_save_path("a.docx") == Path("/Users/x/a.docx")
+    out["r"] = sp.CompletedProcess([], 1, "", "no System Events")
+    with pytest.raises(OSError):
+        api.ask_save_path("a.docx")
+
+
+def test_download_without_dialog_copies_to_downloads_without_overwriting(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(api, "ask_save_path", lambda name: (_ for _ in ()).throw(OSError("sin diálogo")))
+    monkeypatch.setattr(api, "DOWNLOADS", tmp_path)
+    monkeypatch.setattr(api.subprocess, "run", lambda *a, **k: None)
+    c = client.post("/api/chats", headers=H, json={"mode": "chat"}).json()
+    client.put(f"/api/chats/{c['id']}/files/Informe.docx", headers=H, content=b"doc")
+    a = client.post(f"/api/chats/{c['id']}/files/Informe.docx/download", headers=H).json()["path"]
+    b = client.post(f"/api/chats/{c['id']}/files/Informe.docx/download", headers=H).json()["path"]
+    assert Path(a).name == "Informe.docx" and Path(b).name == "Informe (1).docx" and Path(b).read_bytes() == b"doc"
+    assert client.post(f"/api/chats/{c['id']}/files/nada.docx/download", headers=H).status_code == 404

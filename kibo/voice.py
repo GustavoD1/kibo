@@ -225,6 +225,7 @@ LENGTH_SCALE = 1.08                # a little slower and calmer, like a ninja wo
 FALLBACK_VOICE = "Mónica"          # macOS voice if Piper is unavailable
 _speaking: subprocess.Popen | None = None
 _voices: dict = {}
+_gen = 0  # bumped by every stop: a voice still being synthesized when the owner switches it off never starts
 
 def language(text: str) -> str:
     from . import lang
@@ -315,7 +316,8 @@ def wait_speaking() -> None:
 
 
 def stop_speaking() -> None:
-    global _speaking
+    global _speaking, _gen
+    _gen += 1
     if _speaking and _speaking.poll() is None:
         _speaking.terminate()
     _speaking = None
@@ -333,6 +335,7 @@ def speak(text: str) -> None:
     """Read aloud in the background with a native male voice in the answer's language. stop_speaking() cuts it."""
     global _speaking
     stop_speaking()
+    gen = _gen
     words = speech_text(text)
     if not words:
         return
@@ -348,6 +351,8 @@ def speak(text: str) -> None:
         cmd = ["afplay", str(out)]
     except Exception:  # noqa: BLE001 - Piper missing: macOS voice
         cmd = ["say", "-v", FALLBACK_VOICE, speech_text(text)]
+    if gen != _gen:  # switched off (or another answer started) while synthesizing
+        return
     _speaking = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 

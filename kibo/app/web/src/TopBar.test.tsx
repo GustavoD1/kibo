@@ -27,6 +27,17 @@ describe("TopBar", () => {
   });
 });
 
+it("switching read-aloud on sends the chat on screen, so its answer is read", async () => {
+  const f = vi.fn(async (u: string, _i?: RequestInit) => new Response(u === "/api/models" ? "[]" : "{}"));
+  vi.stubGlobal("fetch", f);
+  const chat = { id: "c7", title: "t", updated: 1, folder: null, mode: "chat", messages: [], turns: [] } as never;
+  const settings = { model: "auto", speak: false, details: false, web: true };
+  render(<KiboContext.Provider value={{ state: { ...initial, settings, currentChat: chat }, dispatch: () => {} }}><TopBar /></KiboContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: "Leer en voz alta" }));
+  await waitFor(() => expect(f.mock.calls.some((c) => c[0] === "/api/settings")).toBe(true));
+  expect(JSON.parse(f.mock.calls.find((c) => c[0] === "/api/settings")![1]!.body as string)).toEqual({ speak: true, chat: "c7" });
+});
+
 describe("TopBar core", () => {
   const chat = { id: "c1", title: "t", updated: 1, folder: "/home/x/proyecto", mode: "core", messages: [], turns: [] } as never;
   it("shows folder, undo sends /deshacer and Plan sets the draft", async () => {

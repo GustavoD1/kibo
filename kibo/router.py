@@ -70,6 +70,17 @@ CURRENT_RE = re.compile(
 # «busca en internet», «search the web», «look it up online»: the owner asked for the web.
 EXPLICIT_WEB = re.compile(r"\b(internet|la web|en la red|online|on-line|google\w*|googl[eé]a\w*|the web|web search|"
                           r"navega\w*|browse)\b", re.I)
+# A short reply to the conversation is never a web question: «Te doy permiso» was translated from the web (2026-12-05).
+REPLY_RE = re.compile(r"^\W*(s[ií]|vale|ok(ay)?|no|gracias|thanks|thank you|yes|yep|adelante|perfecto|genial|claro|"
+                      r"de acuerdo|hazlo|go ahead|go on|te doy (mi )?permiso|tienes mi permiso|you have my permission|"
+                      r"i give you permission|d[eé]jalo|cancela|para)\b(\W+\w+){0,4}\W*$", re.I)
+# Kibo is this app, always: never search the web for it (owner's rule, 2026-12-05: «Kibo es esto»).
+KIBO_RE = re.compile(r"\bkibo\b", re.I)
+# Who holds an office now changes: «¿Quién es el presidente del Gobierno?» (the on-device model said LOCAL)
+OFFICE_RE = re.compile(r"\b(qui[eé]n(es)?\s+(es|son|manda|gobierna|dirige|lidera)|who\s+(is|are|runs|leads))\s+(el|la|"
+                       r"los|las|the)?\s*(actual\w*\s+|current\s+)?(president\w*|primer\w* ministr\w*|prime minister|"
+                       r"ceo|director\w*|entrenador\w*|coach|alcalde\w*|mayor|l[ií]der\w*|leader|gobierno|government)\b",
+                       re.I)
 LINK_RE = re.compile(r"https?://[^\s<>\"'»)\]]+")  # a link the owner pasted: read that page, don't search
 NO_WEB_RE = re.compile(r"\b(sin (buscar|internet|mirar en internet|conexi[oó]n)|no (busques|mires|uses) (en )?"
                        r"(internet|la web)|without (searching|the internet|internet)|(don'?t|do not) search)\b", re.I)
@@ -174,9 +185,11 @@ def wants_web(text: str) -> str:
         return ""
     if LINK_RE.search(text):
         return "has pegado un enlace"
+    if KIBO_RE.search(text) or REPLY_RE.search(text):
+        return ""
     if EXPLICIT_WEB.search(text):
         return "lo has pedido"
-    if CURRENT_RE.search(text):
+    if CURRENT_RE.search(text) or OFFICE_RE.search(text):
         return "pregunta por algo actual"
     from . import npu
     return "Apple Intelligence: necesita datos actuales" if npu.needs_web(text) else ""

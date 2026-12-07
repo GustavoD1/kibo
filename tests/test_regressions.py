@@ -41,7 +41,8 @@ def test_the_apple_model_decides_the_rest(monkeypatch):
     seen = []
     monkeypatch.setattr(npu, "available", lambda: True)
     monkeypatch.setattr(npu, "ask", lambda q, i, timeout=0: (seen.append(q), "WEB")[1])
-    assert router.wants_web("¿Quién es el entrenador del Barça?")
+    router.wants_web.cache_clear()
+    assert router.wants_web("¿Cómo va el Barça en la liga?")       # «quién es el entrenador» is now a rule
     assert seen and "Barça" in seen[0]
 
 
@@ -503,3 +504,151 @@ def test_a_web_skill_is_told_the_search_is_already_done(monkeypatch):
     except Exception:  # noqa: BLE001  (what happens after the model call does not matter here)
         pass
     assert seen and "No hay ninguna herramienta para buscar" in seen[0] and "Texto" in seen[0]
+
+
+# --- 2026-12-05 testing the app ---------------------------------------------------------------------------------
+def test_app_can_create_skills_and_plans(monkeypatch):
+    """The app has no tty but asks through its sink: «Crear skills necesita tu confirmación» blocked it."""
+    from kibo import __main__ as chat
+    from kibo import skills
+    monkeypatch.setattr(chat.sys.stdin, "isatty", lambda: False, raising=False)
+    from unittest.mock import MagicMock
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    asked = []
+    monkeypatch.setattr(ui, "ask", lambda q, *a, **k: asked.append(q) or "n")
+    monkeypatch.setattr(ui, "warn", lambda m: pytest.fail(m) if "confirmación" in m else None)
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(skills, "draft_local", lambda *a: _draft())
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    chat.create_skill_flow("Crea una skill que cuando la nombre me mande el enlace del escudo del sevilla")
+    assert any("guardar" in q for q in asked)
+
+
+def test_turning_voice_off_stops_it(monkeypatch, tmp_path):
+    """2026-12-05: «si lo desactivas, sigue hablando»."""
+    from kibo.app.runner import Runner
+    stopped = []
+    monkeypatch.setattr(voice, "stop_speaking", lambda: stopped.append(1))
+    Runner.settings(object.__new__(Runner), speak=False)
+    assert stopped
+
+
+def test_source_checkout_reports_its_own_version():
+    """2026-12-05: Settings said «Instalada: 0.2.0» on 0.3.1 (an editable install freezes its metadata)."""
+    import tomllib
+    from pathlib import Path
+
+    import kibo
+    want = tomllib.loads((Path(kibo.__file__).parent.parent / "pyproject.toml").read_text())["project"]["version"]
+    assert kibo.version() == want
+
+
+def test_chat_creates_documents_in_its_own_files(monkeypatch, tmp_path):
+    """2026-12-05: in the app's chat «créame un Word» got «no puedo generar el archivo directamente»."""
+    from kibo import __main__ as chat
+    seen = []
+    monkeypatch.setattr(core, "answer_one", lambda text, s, forced=None: seen.append(s.folder) or "ok")
+    s = agent.Session(files_dir=tmp_path / "files")
+    out = chat.handle_one("Quiero que me crees un documento Word de una página sobre la política española actual.",
+                          s, None)
+    assert out == "ok" and seen[0].ws.root == (tmp_path / "files").resolve() and seen[0].label == "chat"
+    assert s.folder is None and s.doc_folder is seen[0]       # later questions are plain chat again
+
+
+def test_a_document_on_a_current_topic_reads_the_web_first(monkeypatch):
+    """2026-12-05: Kibo Core wrote «el Gobierno actual, liderado por el PSOE» from memory."""
+    from kibo import delegate, web
+    monkeypatch.setattr(delegate, "web_enabled", lambda: True)
+    monkeypatch.setattr(router, "wants_web", lambda t: "Apple Intelligence: necesita datos actuales")
+    monkeypatch.setattr(web, "context", lambda q, *a, **k: web.WebContext(q, ["https://x.es"], "[1] datos de hoy"))
+    block, urls = core.web_for_document("Generame un word de una pagina sobre la situacion politica en españa", None)
+    assert "datos de hoy" in block and urls == ["https://x.es"]
+    assert core.web_for_document("explícame este código", None) == ("", None)   # not a document: no search
+    from kibo import npu                                       # «writing» → LOCAL for the general check
+    monkeypatch.setattr(router, "wants_web", lambda t: "")
+    monkeypatch.setattr(npu, "doc_needs_web", lambda t: "política" in t)
+    assert core.web_for_document("Créame un Word sobre la política de hoy", None)[1] == ["https://x.es"]
+    assert core.web_for_document("Créame un Word con una receta de tortilla", None) == ("", None)
+
+
+def test_a_new_document_card_says_how_long_it_is(monkeypatch, tmp_path):
+    """2026-12-05: the card dumped the whole text; he wants a short summary and the preview on demand."""
+    from kibo import edits
+    ws = core.Workspace(tmp_path)
+    st = edits.Staging(ws)
+    edits.create_document(st, "Informe.docx", "# Título\n\nUna frase de prueba con siete palabras.")
+    panels = []
+    monkeypatch.setattr(ui, "panel", lambda body, title="", kind="", subtitle="": panels.append(subtitle))
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: "n")
+    monkeypatch.setattr(ui, "interactive", lambda: True)
+    edits.review(st)
+    assert panels and "palabras" in panels[0]
+
+
+def test_where_was_it_saved_is_answered_from_what_was_written(django, monkeypatch):
+    """2026-12-05 live: «Donde se ha guardado ese word» → Gemma proposed renaming it and deleting the original."""
+    django.folder.last_written = ["Situacion_Politica_España.docx"]
+    monkeypatch.setattr(django.folder, "agent_for", lambda p: pytest.fail("asked the model"))
+    out = core.answer_one("Donde se ha guardado ese word", django, "diario")
+    assert str(django.folder.ws.root / "Situacion_Politica_España.docx") in out
+    assert not core.WHERE.search("guárdalo donde está el otro")
+
+
+def test_the_document_search_is_about_its_topic():
+    q = core.doc_topic("Quiero que me crees un documento Word de una página sobre la política española actual.")
+    assert "política española actual" in q and "word" not in q.lower() and "página" not in q
+
+
+def test_web_marks_stay_out_of_documents(tmp_path):
+    from kibo import edits
+    st = edits.Staging(core.Workspace(tmp_path), web=True)
+    edits.create_document(st, "a.md", "El PP ganó [3]. Vox [1, 2] pacta.")
+    assert next(iter(st.changes.values())).new.decode().strip() == "El PP ganó. Vox pacta."
+
+
+def test_one_common_word_with_a_file_name_is_not_enough(monkeypatch, tmp_path):
+    """live_smoke on main 2026-12-05: «una recomendación de un juego indie» sent the folder (a recommender exercise)."""
+    from kibo import npu
+    (tmp_path / "Sistema recomendacion peliculas.pdf").write_bytes(b"x")
+    ws = core.Workspace(tmp_path)
+    s = agent.Session(folder=core.Folder(ws, ""))
+    monkeypatch.setattr(npu, "available", lambda: True)
+    monkeypatch.setattr(router, "wants_web", lambda t: "")
+    monkeypatch.setattr(core, "_npu_says_folder", lambda t, f: "")
+    assert not core.about_folder("Una recomendacion de un juego indie, en una linea", s)
+    assert core.about_folder("explícame la recomendacion de peliculas", s)        # two words: still the folder
+
+
+@pytest.mark.parametrize("q", ["Te doy permiso", "Sí, hazlo", "vale", "gracias", "Yes please, go ahead", "no, déjalo",
+                               "Generame un plan para publicitar la app Kibo",     # 2026-12-05: found another «Kibo»
+                               "¿qué novedades tiene Kibo hoy?", "busca en internet qué es Kibo"])
+def test_replies_and_kibo_never_search(monkeypatch, q):
+    from kibo import npu
+    router.wants_web.cache_clear()
+    monkeypatch.setattr(npu, "needs_web", lambda t: True)    # 2026-12-05: Apple said WEB for «Te doy permiso»
+    assert router.wants_web(q) == ""
+
+
+def test_who_holds_an_office_searches():
+    router.wants_web.cache_clear()
+    assert router.wants_web("¿Quién es el presidente del Gobierno de España?")
+    assert router.wants_web("who is the current CEO of Twitter")
+
+
+def test_a_document_about_kibo_does_not_search(monkeypatch):
+    from kibo import delegate, npu
+    monkeypatch.setattr(delegate, "web_enabled", lambda: True)
+    monkeypatch.setattr(npu, "doc_needs_web", lambda t: True)
+    assert core.web_for_document("Créame un Word con las novedades de Kibo", None) == ("", None)
+
+
+@pytest.mark.parametrize("q, yes", [
+    ("Hazme una presentación sobre la historia de Roma", True), ("Créame un Excel para apuntar mis gastos", True),
+    ("hazme un pdf con la receta de la paella", True), ("genera un csv con las capitales de Europa", True),
+    ("escríbeme un markdown con mis tareas", True), ("prepárame un PowerPoint de 5 diapositivas sobre IA", True),
+    ("hazme un documento de texto con un poema", True), ("créame un informe sobre el reciclaje", True),
+    ("hazme un resumen del documento", False), ("¿Puedes generar documentos??", False),
+])
+def test_every_document_type_reaches_the_document_flow(q, yes):
+    """2026-12-05: «no solo Word: los tipos que ya hacía la terminal»."""
+    assert core.wants_write(q) is yes
