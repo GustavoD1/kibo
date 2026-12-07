@@ -66,6 +66,33 @@ Ok, go on -> LOCAL
 Reply with one word: WEB or LOCAL."""
 
 
+DOC_Q_INSTRUCTIONS = """The user attached a document (a summary of a book, a guide, a report) and asks a question. \
+Decide whether the answer is inside the document or needs information from the internet that a document like that \
+never has: ratings, reviews, scores, prices, sales, awards, what critics or readers say, news, the author's other \
+works, anything recent. Answer DOC when the document can answer: what it is about, its main points, its chapters, \
+what it says about something, its author or title, a summary, an opinion about its ideas. Answer WEB only for the other.
+Examples:
+Resúmeme este documento -> DOC
+¿Qué dice del terrorismo? -> DOC
+¿Cuánto cuesta este libro? -> WEB
+What is this report about? -> DOC
+¿Qué valoración tiene en Amazon? -> WEB
+Reply with one word: DOC or WEB."""
+
+
+def beyond_doc(question: str) -> bool:
+    """A question about the attached document that only the internet answers («¿qué puntuación tiene este libro?»,
+    2026-12-07). needs_web said WEB for «dime de qué trata este documento». 20/20, then 15/16 on new phrases
+    (2026-12-07). False when the Apple model is not available: the answer says it is not in the document."""
+    if not available():
+        return False
+    try:
+        out = ask(f"{question.strip()[:600]} ->", DOC_Q_INSTRUCTIONS, timeout=10).upper()
+    except Exception:  # noqa: BLE001
+        return False
+    return "WEB" in out and "DOC" not in out
+
+
 def needs_web(question: str) -> bool:
     """Does answering need today's information? Understands the sentence instead of matching words. 61/61 on
     our Spanish/English test set (2026-12-03), ~0.3 s. False when the Apple model is not available.

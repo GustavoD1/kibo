@@ -878,6 +878,7 @@ def _doc_turns(monkeypatch):
     from kibo import config, npu, web
     monkeypatch.setattr(config, "WEB_ANSWERS", True)
     monkeypatch.setattr(npu, "needs_web", lambda q: True)  # the worst case: the sentence alone looks current
+    monkeypatch.setattr(npu, "beyond_doc", lambda q: False)
     monkeypatch.setattr(npu, "answer_from_vault", lambda q: pytest.fail("the Apple model has not seen the document"))
     monkeypatch.setattr(chat.planner, "plan", lambda q: None)
     monkeypatch.setattr(chat.server, "ensure", lambda p: None)
@@ -1002,3 +1003,30 @@ def test_renaming_a_skill_from_the_chat_keeps_every_change(monkeypatch):
 ])
 def test_a_file_to_make_in_the_chat(q):
     assert core.wants_write(q)
+
+
+def test_yes_to_kibos_offer_searches_the_web(monkeypatch):
+    """2026-12-07: «¿Qué puntuación tiene este libro?» → «no viene en el documento; si quieres lo busco» → «Sí,
+    búscalo» → the document again; only «en internet» searched, and with the web skill's description as the query."""
+    chat, searched, given = _doc_turns(monkeypatch)
+    from kibo import npu
+    monkeypatch.setattr(npu, "beyond_doc", lambda q: False)
+    s = agent.Session(docs=DOC)
+    s.remember("Que puntuacion tiene este libro", "El documento no incluye la puntuación. Si necesitas que busque la "
+               "puntuación en internet, puedo hacerlo por ti.")
+    chat.handle("Si buscalo", s, None)
+    assert searched == ["Si buscalo"] and given[-1][1]  # searched, the document still there
+    s.remember("Si buscalo", "x")
+    chat.handle("Buscalo en internet te estoy diciendo", s, None)
+    assert len(searched) == 2
+
+
+def test_what_a_document_never_has_is_searched(monkeypatch):
+    chat, searched, given = _doc_turns(monkeypatch)
+    from kibo import npu
+    monkeypatch.setattr(npu, "beyond_doc", lambda q: "puntuacion" in q)
+    s = agent.Session(docs=DOC)
+    chat.handle("Que puntuacion tiene este libro", s, None)
+    assert searched and DOC in given[-1][0]
+    chat.handle("Dime los puntos importantes de este documento", s, None)
+    assert len(searched) == 1

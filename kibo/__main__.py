@@ -545,6 +545,13 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
 DOC_NOTE = ("\n\n(El owner pregunta por el documento adjunto de arriba: responde con lo que pone en él. Lo que no "
             "ponga —p. ej. el autor de un libro resumido— dilo solo si lo sabes con seguridad y avisa de que no viene "
             "en el documento; si no, dilo. No lo inventes.)")
+DOC_WEB_NOTE = ("\n\n(El owner pregunta por el libro o el tema del documento adjunto de arriba, y eso no viene en él: "
+                "responde con los resultados de internet de abajo, citándolos. Si no lo traen, dilo; no lo inventes.)")
+# «Sí, búscalo» after Kibo offered to search (2026-12-07): it answered from the document again, twice
+OFFERED_WEB = re.compile(r"\b(busqu\w*|buscar\w*|busco)\b[^.?!]{0,50}\b(internet|la web|en l[ií]nea|online)\b", re.I)
+YES_SEARCH = re.compile(r"^\W*(s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|b[uú]sca\w*)\b(\W+\w+){0,5}\W*$",
+                        re.I)
+SEARCH_IT = re.compile(r"\b(b[uú]sca(lo|la|los|las|melo|mela)|search (for )?it|look it up)\b", re.I)
 # «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
 CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
                       r"descargado)|(ya )?puedes descargarl[oa])\b", re.I)
@@ -590,8 +597,16 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
                 "para esto decido yo el modelo.")
         forced, ext = None, None
     why_web = ""
-    if r.docs and not EXPLICIT_WEB.search(text):
-        r.reasons.append("respondo con el documento que me has pasado, sin internet")
+    q0, a0 = session.turns[-1] if session.turns else ("", "")
+    said_yes = bool(session.turns) and ((YES_SEARCH.match(text) and OFFERED_WEB.search(a0 or "")) or
+                                        bool(SEARCH_IT.search(text)))
+    if said_yes and not ext and delegate.web_enabled():
+        why_web = "me has dicho que lo busque"
+    elif r.docs and not EXPLICIT_WEB.search(text):
+        if not ext and r.skill == "query-vault" and delegate.web_enabled() and npu.beyond_doc(text):
+            why_web = "el documento no trae eso (Apple Intelligence)"
+        else:
+            r.reasons.append("respondo con el documento que me has pasado, sin internet")
     elif not ext and r.skill == "query-vault" and delegate.web_enabled():
         why_web = wants_web(text) or ("sigues hablando de algo actual" if session.last_web and
                                       session.follow_up(text) and not NO_WEB_RE.search(text) else "")
@@ -606,11 +621,12 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if why_web:
         from . import web
         with ui.thinking("Leyendo el enlace…" if why_web == "has pegado un enlace" else "Buscando en internet…"):
-            q0, a0 = session.turns[-1] if session.turns else ("", "")
-            if own := skills_mod.web_query(r.skill, text):  # a skill searches what it is about, alone
+            # a skill called by name searches what it is about; one Kibo picked (2026-12-07: buscar-actualidad-web
+            # searched its own description) searches what the owner asked, with the conversation
+            if force_skill and (own := skills_mod.web_query(r.skill, text)):
                 r.web = web.context(own)
             else:
-                r.web = web.context(text, q0, session.follow_up(text), a0)
+                r.web = web.context(text, q0, said_yes or session.follow_up(text), a0)
         if r.web:
             r.reasons.append(f"internet ({why_web}): {len(r.web.urls)} resultados para «{r.web.query}»")
             if web.last_error:  # a pasted link that could not be read
@@ -683,6 +699,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             if loading:
                 server.ensure(choice.profile)
                 st.update(f"[dim]{busy_msg}[/]")
+            if r.docs and r.web:
+                ask = text + session.docs + DOC_WEB_NOTE
             res = agent.run(ask, r, choice, session)
         except Exception as exc:  # noqa: BLE001
             err = exc
