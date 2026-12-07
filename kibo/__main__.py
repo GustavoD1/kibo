@@ -523,6 +523,9 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
 # then forgotten («no tengo acceso a ese Word»). It goes apart, and to the model only on the turns about it.
 DOC_NOTE = ("\n\n(El owner pregunta por el documento adjunto de arriba: responde con lo que pone en él. Si algo no "
             "lo pone, dilo; no lo inventes.)")
+# «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
+CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
+                      r"descargado)|(ya )?puedes descargarl[oa])\b", re.I)
 
 
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
@@ -665,6 +668,8 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         warnings = []
         if re.search(r"\bapruebe\b|\bla apruebo\b|apruebo yo", res.answer, re.I):
             warnings.append("Recuerda: solo tú puedes aprobar propuestas.")
+        if CLAIM_RE.search(res.answer) and not res.changes:
+            warnings.append("Ojo: en este turno no he creado, guardado ni generado ningún archivo.")
         ui.answer(res.answer, choice.profile.name, t.seconds + t2.seconds, res.changes, warnings, trace,
                   bad=res.bad_links, urls=r.web.urls if r.web else None,
                   extra="🌐 internet" if r.web else "")
