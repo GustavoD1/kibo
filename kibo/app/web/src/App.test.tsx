@@ -34,7 +34,7 @@ describe("App", () => {
 
   it("cancels stray drops outside the chat view too", () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Planes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Propuestas" }));
     expect(screen.queryByRole("textbox", { name: "Mensaje" })).toBeNull();
     expect(strayDrop()).toBe(true);
   });

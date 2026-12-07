@@ -41,3 +41,20 @@
 .stopbtn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
 @media (prefers-reduced-motion: reduce) { .ribbon::after { animation: none; } }
 .fchip.made button { margin-left: 4px; padding: 0 8px; border-radius: 999px; border: 0; background: var(--jade); color: var(--on-jade); font: inherit; cursor: pointer; }
+.plan { border: 1px solid var(--line2); border-radius: 10px; padding: 10px 12px; background: var(--surface); font-size: 13.5px; }
+.plan header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.plan header .t { font-weight: 600; flex: 1; }
+.plan ol { list-style: none; margin: 0; padding: 0; }
+.plan .row, .plan summary { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
+.plan summary { cursor: pointer; list-style: none; }
+.plan summary::-webkit-details-marker { display: none; }
+.plan details .md { margin: 2px 0 8px 24px; font-size: 13px; }
+.plan .pi { display: inline-flex; flex: none; margin-top: 1px; color: var(--dim); }
+.plan .pi.done { color: var(--jade); }
+.plan .pi.failed { color: var(--red-text); }
+.plan .pi.running .icon { animation: plan-spin 1s linear infinite; color: var(--jade); }
+.plan li.done .st { color: var(--dim); text-decoration: line-through; }
+.plan li.pending .st, .plan li.stopped .st { color: var(--dim); }
+.plan em { font-style: normal; color: var(--dim); }
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .plan .pi.running .icon { animation: none; } }

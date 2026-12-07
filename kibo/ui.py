@@ -44,7 +44,7 @@ COMMANDS = {
     "/detalles": "activar/desactivar cómo decido (skill, herramientas, perfil)",
     "/mal": "corregir la última respuesta: /mal <qué hice mal>",
     "/bien": "decirme que lo hice bien: /bien <comentario>",
-    "/plan": "planificar algo y delegarlo paso a paso: /plan <objetivo>; solo /plan retoma el último",
+    "/plan": "planificar algo y hacerlo paso a paso en este chat: /plan <objetivo>",
     "/skills": "instalar las skills candidatas que marcaste",
     "/modelo": "elegir modelo (auto, apple, locales o IAs externas)",
     "/hablar": "activar/desactivar que lea las respuestas (atajo: Ctrl+T)",
@@ -245,9 +245,41 @@ def prepare_answer(text: str, model: str, changes: list[str] | None, warnings: l
     return body, sources, urls, list(warnings or []), list(trace or [])
 
 
+_kept: list[dict] | None = None  # set while a plan step runs: its answer goes to the checklist, not the chat
+
+
+@contextmanager
+def answers_kept():
+    """Answers given inside are collected (the same arguments ui.answer got) instead of shown."""
+    global _kept
+    before, _kept = _kept, []
+    try:
+        yield _kept
+    finally:
+        _kept = before
+
+
+PLAN_MARK = {"done": "✓", "running": "▸", "pending": "○", "failed": "✗", "owner": "·", "rejected": "–", "manual": "·"}
+
+
+def plan(title: str, steps: list[dict]) -> None:
+    """A plan's checklist (title, who, status, result per step). The app draws one card that updates in place."""
+    if _sink is not None:
+        return _sink.plan(title, steps)
+    console.print(f"\n  [bold]{title}[/]")
+    for k, st in enumerate(steps, 1):
+        style = {"done": "dim", "running": "bold"}.get(st["status"], "")
+        who = "" if st["who"].startswith("Kibo") else f" → {st['who']}"
+        console.print(f"  {PLAN_MARK.get(st['status'], '·')} {k}. {st['title']}{who}", style=style, markup=False)
+
+
 def answer(text: str, model: str, seconds: float, changes: list[str] | None = None,
            warnings: list[str] | None = None, trace: list[str] | None = None, bad: list[str] | None = None,
            extra: str = "", urls: list[str] | None = None, keep_paths: bool = False) -> None:
+    if _kept is not None:
+        _kept.append(dict(text=text, model=model, seconds=seconds, changes=changes, warnings=warnings, trace=trace,
+                          bad=bad, extra=extra, urls=urls, keep_paths=keep_paths))
+        return
     if _sink is not None:
         return _sink.answer(text=text, model=model, seconds=seconds, changes=changes, warnings=warnings,
                             trace=trace, bad=bad, extra=extra, urls=urls, keep_paths=keep_paths)

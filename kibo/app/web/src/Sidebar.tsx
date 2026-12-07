@@ -23,7 +23,7 @@ const Logo = () => (
 );
 
 
-const NAV: [View, string, IconName][] = [["skills", "Skills", "skill"], ["plans", "Planes", "plan"], ["proposals", "Propuestas", "inbox"]];
+const NAV: [View, string, IconName][] = [["skills", "Skills", "skill"], ["proposals", "Propuestas", "inbox"]];
 
 export default function Sidebar() {
   const { state, dispatch } = useKibo();

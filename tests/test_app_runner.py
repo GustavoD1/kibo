@@ -567,3 +567,78 @@ def test_switching_off_while_synthesizing_never_starts_the_voice(monkeypatch):
     monkeypatch.setattr(voice, "_voice", synth)
     voice.speak("Hola, esto es largo")
     assert started == []
+
+
+def test_the_plan_checklist_stays_with_the_answer(env, monkeypatch):
+    runner, events, wait = env
+
+    def run_line(text, session, folder, confirm=None):
+        ui.plan("rutina", [{"title": "uno", "who": "Kibo (local)", "status": "running", "result": ""}])
+        ui.plan("rutina", [{"title": "uno", "who": "Kibo (local)", "status": "done", "result": "hecho"}])
+        ui.answer("hecho", "diario", 0.1)
+        session.turns.append((text, "hecho"))
+        return session
+    fake(monkeypatch, run_line)
+    chat = chats.new("chat")
+    chats.save(chat)
+    runner.submit(chat.id, "planifica una rutina", [])
+    wait()
+    meta = chats.load(chat.id).messages[1]["meta"]
+    assert meta["plan"] == {"title": "rutina", "steps": [{"title": "uno", "who": "Kibo (local)", "status": "done",
+                                                          "result": "hecho"}]}
+
+
+def test_a_stopped_plan_is_saved_with_its_step_stopped_not_running(env, monkeypatch):
+    runner, events, wait = env
+
+    def run_line(text, session, folder, confirm=None):
+        ui.plan("rutina", [{"title": "uno", "who": "Kibo (local)", "status": "running", "result": ""}])
+        raise KeyboardInterrupt
+    fake(monkeypatch, run_line)
+    chat = chats.new("chat")
+    chats.save(chat)
+    runner.submit(chat.id, "planifica una rutina", [])
+    wait()
+    assert chats.load(chat.id).messages[1]["meta"]["plan"]["steps"][0]["status"] == "stopped"
+
+
+def test_parar_stops_the_model_mid_answer(env, monkeypatch):
+    """2026-12-06: «no me dejaba parar en ningún momento»: mlx_lm.server can't cancel, so the turn waited on it."""
+    runner, events, wait = env
+    stopped, gate = [], threading.Event()
+    import os
+    monkeypatch.setattr(server, "current", lambda: {"pid": 1, "busy": True, "owner": os.getpid()})
+
+    def server_stop(only_mine=False):
+        stopped.append(only_mine)
+        gate.set()  # the blocked request fails as the server goes away
+    monkeypatch.setattr(server, "stop", server_stop)
+
+    def run_line(text, session, folder, confirm=None):
+        gate.wait(5)
+        raise RuntimeError("Connection error.")
+    fake(monkeypatch, run_line)
+    chat = chats.new("chat")
+    chats.save(chat)
+    runner.submit(chat.id, "algo largo", [])
+    runner.stop()
+    wait()
+    assert stopped == [False]
+    assert not [e for e in events if e["type"] == "error"]  # Parar, not «Algo falló»
+    assert events[-1] == {"type": "done", "turn": events[-1]["turn"], "stopped": True}
+
+
+def test_parar_never_stops_the_model_of_another_running_kibo(env, monkeypatch):
+    import os
+    runner, events, wait = env
+    stopped, gate = [], threading.Event()
+    monkeypatch.setattr(server, "current", lambda: {"pid": 1, "busy": True, "owner": os.getppid()})  # alive, not us
+    monkeypatch.setattr(server, "stop", lambda only_mine=False: stopped.append(1))
+    fake(monkeypatch, lambda *a, **k: gate.wait(5))
+    chat = chats.new("chat")
+    chats.save(chat)
+    runner.submit(chat.id, "algo", [])
+    runner.stop()
+    gate.set()
+    wait()
+    assert stopped == []

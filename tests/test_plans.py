@@ -1,4 +1,4 @@
-"""«planifica X»: plan with steps, owners and briefings, approved step by step in the terminal (2026-12-03)."""
+"""«planifica X»: a plan with steps and owners, run as a checklist in the chat after one «Empezar» (2026-12-06)."""
 
 import pytest
 
@@ -80,20 +80,6 @@ def test_briefing_carries_the_plan_and_earlier_results():
     assert "unified diff" in b.text and "step 2 of 2" in b.text
 
 
-def test_note_round_trip_and_history():
-    plan = _plan(_step("uno"), _step("dos", "claude", code=True))
-    plan.decisions.append("2026-12-03: plan aprobado en la terminal")
-    rel = plans.save(plan)
-    assert rel in plans.pending()
-    plans.decide(plan, 0, "done", "ok", why="aprobado, hecho en local")
-    plans.decide(plan, 1, "rejected", why="no aprobado en la terminal")
-    text = (plans.VAULT / rel).read_text(encoding="utf-8")
-    assert "kind: plan" in text and "status: applied" in text and "## 2. dos" in text
-    assert "Responsable:** Claude" in text and "no aprobado en la terminal" in text
-    back = plans.load(rel)
-    assert [s.status for s in back.steps] == ["done", "rejected"] and rel not in plans.pending()
-
-
 def _terminal(monkeypatch, answers):
     from kibo import __main__ as chat
     it = iter(answers)
@@ -102,11 +88,42 @@ def _terminal(monkeypatch, answers):
     return chat
 
 
-def test_each_step_needs_its_own_yes(monkeypatch):
+def test_one_empezar_then_every_kibo_step_ticked_off_in_order(monkeypatch):
+    """2026-12-06: Planes opened a chat per step and stuck. Now: one yes, Kibo does its steps in order, the
+    checklist updates after each, each step sees the earlier ones, and the chat keeps the last answer."""
+    chat = _terminal(monkeypatch, ["s"])  # «Empezar»; nothing else is asked
+    plan = plans.normalize(_plan(_step("reparto de días"), _step("ejercicios"), _step("tabla final"),
+                                 goal="rutina de gimnasio"))
+    monkeypatch.setattr(plans, "draft", lambda *a, **k: plan)
+    monkeypatch.setattr(chat.delegate, "build_briefing", lambda *a, **k: type("B", (), {"excerpts": []})())
+    monkeypatch.setattr(chat, "_folder_files", lambda *a: ("", ""))
+    shown, answered, asked = [], [], []
+
+    def handle_one(text, session, *a, **k):
+        asked.append((text, [q for q, _ in session.turns]))
+        ui.answer(f"hecho: {text.split('.')[0]}", "diario", 1.0)
+        return f"hecho: {text.split('.')[0]}"
+    monkeypatch.setattr(chat, "handle_one", handle_one)
+    monkeypatch.setattr(ui, "plan", lambda title, steps: shown.append([s["status"] for s in steps]))
+    monkeypatch.setattr(ui, "_sink", None)
+    monkeypatch.setattr(ui, "interactive", lambda: True)
+    monkeypatch.setattr(chat.agent, "choose_profile", lambda r: chat.agent.Choice(chat.PROFILES["diario"], 8.0))
+    monkeypatch.setattr(ui, "_kept", None)
+    real_answer = ui.answer
+    monkeypatch.setattr(ui, "answer", lambda text, *a, **k: answered.append(text) if ui._kept is None
+                        else real_answer(text, *a, **k))
+    out = chat.plan_flow("rutina de gimnasio", None, chat.agent.Session())
+    assert shown[0] == ["pending"] * 3 and shown[1] == ["running", "pending", "pending"]
+    assert shown[-1] == ["done"] * 3
+    assert answered == ["hecho: tabla final"] and out == "hecho: tabla final"  # one answer in the chat: the last
+    assert "Paso 3 de 3 del plan «rutina de gimnasio»" in asked[2][0] and len(asked[2][1]) == 2  # earlier steps
+    assert plan.steps[0].result == "hecho: reparto de días"
+
+
+def test_a_step_for_claude_still_asks_and_the_owners_are_only_marked(monkeypatch):
     plan = _plan(_step("decidir el hosting", plans.OWNER), _step("resumir mis notas"),
                  _step("escribir el script", "claude", code=True))
-    plans.save(plan)
-    chat = _terminal(monkeypatch, ["s", "n"])
+    chat = _terminal(monkeypatch, ["n"])  # asked only for Claude's step
     sent = []
     monkeypatch.setattr(chat, "handle_one", lambda t, *a, **k: "resumen hecho")
     monkeypatch.setattr(chat, "_external_answer", lambda *a: sent.append(a) or "x")
@@ -114,55 +131,46 @@ def test_each_step_needs_its_own_yes(monkeypatch):
     assert [s.status for s in plan.steps] == ["owner", "done", "rejected"] and not sent
 
 
-def test_failed_step_can_be_replanned(monkeypatch):
-    plan = _plan(_step("escribir el script", "claude", code=True))
-    plans.save(plan)
-    chat = _terminal(monkeypatch, ["s", "r", "s", "s"])   # send · fails → replan · accept new plan · do new step
-    monkeypatch.setattr(chat, "_external_answer", lambda *a: None)
-    monkeypatch.setattr(executors.Executor, "available", lambda self: True)
-    monkeypatch.setattr(chat, "_folder_files", lambda *a: ("", ""))
-    feedback = []
-    monkeypatch.setattr(plans, "draft", lambda g, c, fb, prev, p, keep: (feedback.append(fb), plans.normalize(
-        _plan(_step("pedírselo a ChatGPT a mano", "chatgpt"))))[1])
-    monkeypatch.setattr(chat, "manual_prompt", lambda *a, **k: None)
-    out = chat.run_plan(plan, chat.agent.Session())
-    assert "falló" in feedback[0] and "Claude no ha respondido" in feedback[0]
-    assert out and plans.load(plan.file).steps[0].status == "manual"
+def test_a_failed_step_stops_the_plan(monkeypatch):
+    plan = _plan(_step("uno"), _step("dos"))
+    chat = _terminal(monkeypatch, [])
+    monkeypatch.setattr(chat, "handle_one", lambda t, *a, **k: None)
+    chat.run_plan(plan, chat.agent.Session())
+    assert [s.status for s in plan.steps] == ["failed", "pending"]
 
 
-def test_planes_continues_that_plan_with_the_click_as_its_yes(monkeypatch):
-    """2026-12-06: «Seguir» in Planes opened an empty chat. Now the button runs that plan's next step (the click is
-    the yes) and the steps after it still ask."""
-    plan = _plan(_step("uno"), _step("dos"), _step("tres"), goal="zz plan de planes")
-    plans.save(plan)
-    plans.decide(plan, 0, "done", "ok")
-    chat = _terminal(monkeypatch, ["p"])  # asked only for step 3: stop there
-    done = []
-    monkeypatch.setattr(chat, "handle_one", lambda t, *a, **k: done.append(t) or "hecho")
-    try:
-        chat.continue_plan(plan.file, chat.agent.Session())
-        assert done == [plans.task(plan.steps[1]) + chat.LOCAL_PART]
-        assert [s.status for s in plans.load(plan.file).steps] == ["done", "done", "pending"]
-        assert chat.PLAN_FILE_RE.fullmatch(plan.file) and not chat.PLAN_FILE_RE.fullmatch("migrar a Postgres")
-    finally:
-        (plans.VAULT / plan.file).unlink()
+def test_parar_between_steps(monkeypatch):
+    plan = _plan(_step("uno"), _step("dos"))
+    chat = _terminal(monkeypatch, [])
+    calls = iter([None, KeyboardInterrupt()])
+
+    def cancel():
+        e = next(calls)
+        if e:
+            raise e
+    monkeypatch.setattr(ui, "check_cancel", cancel)
+    monkeypatch.setattr(chat, "handle_one", lambda t, *a, **k: "ok")
+    with pytest.raises(KeyboardInterrupt):
+        chat.run_plan(plan, chat.agent.Session())
+    assert [s.status for s in plan.steps] == ["done", "pending"]
 
 
-def test_planes_skip_done_and_discard():
-    from kibo.app import library
-    plan = _plan(_step("uno"), _step("llamar", plans.OWNER), _step("tres"), goal="zz plan de botones")
-    plans.save(plan)
-    try:
-        e = next(p for p in library.list_plans() if p["file"] == plan.file)
-        assert e["next"] == 0 and [s["status"] for s in e["steps"]] == ["pending"] * 3 and e["steps"][1]["mine"]
-        library.plan_step(plan.file, 0, "skip")
-        with pytest.raises(ValueError):
-            library.plan_step(plan.file, 2, "done")  # «Ya lo he hecho» is only for the owner's own steps
-        library.plan_step(plan.file, 1, "done")
-        assert [s.status for s in plans.load(plan.file).steps] == ["rejected", "done", "pending"]
-        library.discard_plan(plan.file)
-        assert plans.load(plan.file).steps[2].status == "rejected" and plan.file not in plans.pending()
-        with pytest.raises(ValueError):
-            library.plan_step("../kibo.toml", 0, "skip")
-    finally:
-        (plans.VAULT / plan.file).unlink()
+def test_without_a_named_ai_text_steps_stay_with_kibo():
+    plan = plans.normalize(_plan(_step("ejercicios", "claude"), _step("script", "claude", code=True),
+                                 _step("probarla", "tú")), external=False)
+    assert [s.owner for s in plan.steps] == ["local", "claude", plans.OWNER]
+
+
+def test_only_the_last_step_makes_a_document_and_only_if_asked(monkeypatch):
+    from kibo import core
+    plan = _plan(_step("estructurar"), _step("redactar la rutina"), goal="rutina de gimnasio")
+    chat = _terminal(monkeypatch, [])
+    seen = []
+    monkeypatch.setattr(chat, "handle_one", lambda t, *a, docs=True, **k: seen.append(docs) or "ok")
+    chat.run_plan(plan, chat.agent.Session())
+    assert seen == [False, False]
+    monkeypatch.setattr(core, "wants_write", lambda goal, folder=None: "word" in goal)
+    plan = _plan(_step("estructurar"), _step("redactar"), goal="rutina de gimnasio en un word")
+    seen.clear()
+    chat.run_plan(plan, chat.agent.Session())
+    assert seen == [False, True]
