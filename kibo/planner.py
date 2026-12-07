@@ -86,7 +86,9 @@ def tools_for(skill: str) -> list[str]:
     valid = set(TOOL_DESC)
     for sk in dynamic():
         if sk["name"] == skill:
-            return [t for t in sk["tools"] if t in valid] or SKILL_TOOLS["query-vault"]
+            # log_action never: Kibo logs every answer itself, and alone it made Qwen call it 40 times (2026-12-07)
+            own = [t for t in sk["tools"] if t in valid and t != "log_action"]
+            return own if own or sk["tools"] else SKILL_TOOLS["query-vault"]
     return SKILL_TOOLS["query-vault"]
 
 
@@ -96,7 +98,7 @@ def uses_web(skill: str) -> bool:
 
 
 def allowed(skill: str, tools: list[str]) -> list[str]:
-    allow = tools_for(skill)
+    allow = [t for t in tools_for(skill) if t != WEB]  # Kibo searches before the skill runs: not a tool to call
     picked = [t for t in tools if t in allow]
     if not picked:
         picked = allow[:]
