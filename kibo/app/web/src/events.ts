@@ -12,6 +12,7 @@ export type KiboEvent = Base &
       }
     | { type: "info" | "warn" | "error" | "ok" | "say"; text: string }
     | { type: "step"; i: number; n: number; text: string }
+    | { type: "plan"; title: string; steps: { title: string; who: string; status: string; result?: string }[] }
     | { type: "panel"; title: string; body: string; kind: string; subtitle: string }
     | {
         type: "question"; id: string; text: string; default: string;

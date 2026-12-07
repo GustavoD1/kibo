@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Md from "./Markdown";
 import { api, apiBlob, ApiError } from "./api";
 import { Icon } from "./icons";
+import PlanCard from "./PlanCard";
 
 export type Msg = { role: string; text: string; files?: string[]; meta?: Record<string, any> };
 
@@ -96,6 +97,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   const photo = typeof m.extra === "string" && /foto/i.test(m.extra);
   return (
     <div className="msg kibo">
+      {m.plan && <PlanCard plan={m.plan} />}
       <div className="md"><Md text={msg.text} /></div>
       {(notes.length > 0 || links.length > 0) && (
         <div className="srcs">

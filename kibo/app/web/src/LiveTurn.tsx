@@ -4,6 +4,7 @@ import DiffCard from "./DiffCard";
 import Md from "./Markdown";
 import { Icon } from "./icons";
 import Message from "./Message";
+import PlanCard from "./PlanCard";
 import QuestionCard from "./QuestionCard";
 import { openQuestion, useKibo } from "./store";
 
@@ -23,6 +24,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
   });
   const paired = new Set([...pairs.values()].map((q) => q.seq));
   const open = openQuestion(events);
+  const plan = [...events].reverse().find((e) => e.type === "plan"); // one card, updated in place
   return (
     <div className="live" aria-live="polite">
       {events.map((e, i) => {
@@ -32,6 +34,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
           case "thinking": return i < events.length - 1 ? null : <div key={e.seq} className="ribbon">{e.text}</div>;
           case "info": case "ok": case "say": return <div key={e.seq} className={`ln ${e.type}`}>{e.text}</div>;
           case "warn": case "error": return <div key={e.seq} className="ln err">{e.text}</div>;
+          case "plan": return e === plan ? <PlanCard key="plan" plan={e} /> : null;
           case "step": return <div key={e.seq} className="ln">{e.i}/{e.n} {e.text}</div>;
           case "panel":
             if (e.kind === "diff") {
