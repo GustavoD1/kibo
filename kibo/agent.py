@@ -58,7 +58,7 @@ FOLLOW_UP = re.compile(r"\b(es[eoa]s?|est[eoa]?s?|aquel(la|lo)?|lo anterior|lo d
                        r"tu respuesta|lo que me (has|diste)|el mismo|la misma|otra vez|contin[uú]a|sigue|"
                        r"m[aá]s corto|m[aá]s largo|(h[aá]z|mej[oó]ra|c[aá]mbia|ampl[ií]a|res[uú]me|exp[lí]ica|"
                        r"trad[uú]ce|corr[ií]ge|reh[aá]z|ad[aá]pta|revi?sa|simpl[ií]fica|ac[oó]rta|al[aá]rga|"
-                       r"p[aá]sa|conv[ií]erte|ord[eé]na|compl[eé]ta)(lo|la|los|las|me|melo|mela|selo))\b", re.I)
+                       r"p[aá]sa|conv[ií]erte|ord[eé]na|compl[eé]ta|b[uú]sca)(lo|la|los|las|me|melo|mela|selo))\b", re.I)
 
 
 # «el word que te he pasado», «¿de quién es el libro?»: only looked at when a document is attached in the chat
