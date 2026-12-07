@@ -357,13 +357,19 @@ def core_wants_doc(goal: str, session: agent.Session) -> bool:
 
 def run_plan(plan, session: agent.Session) -> str | None:
     """Every step in order, ticked off in the checklist. Kibo's own steps run without asking (the owner said
-    «Empezar» to the whole plan); a step for an external AI still asks (AGENTS.md: delegating is level B); the
-    owner's steps are only marked. A failed step stops the plan. The last answer is the one the chat keeps."""
+    «Empezar» to the whole plan); a step for an external AI still asks (AGENTS.md: delegating is level B); an
+    owner's step asks the owner, and an empty reply leaves it to them. A failed step stops the plan. The last answer is the one the chat keeps."""
     kept = []
     for i, s in enumerate(plan.steps):
         ui.check_cancel()  # Parar between steps
-        if s.owner == plans.OWNER:
-            s.status = "owner"
+        if s.owner == plans.OWNER:  # 2026-12-07: only marked, Kibo went on assuming; now it asks here
+            _show_plan(plan, i)
+            got = (ui.ask(f"Paso {i + 1}, te toca: {plans.task(s)}", "") or "").strip() if ui.interactive() else ""
+            if got:
+                s.status, s.result = "done", got
+                session.remember(plans.task(s), got)  # the next steps see the owner's answer
+            else:
+                s.status = "owner"
             _show_plan(plan)
             continue
         _show_plan(plan, i)
