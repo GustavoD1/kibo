@@ -1030,3 +1030,15 @@ def test_what_a_document_never_has_is_searched(monkeypatch):
     assert searched and DOC in given[-1][0]
     chat.handle("Dime los puntos importantes de este documento", s, None)
     assert len(searched) == 1
+
+
+def test_a_web_skill_answers_without_logging_tools(monkeypatch):
+    """2026-12-07 (live_smoke): buscar-actualidad-web had only log_action left (web_search is done up front) and Qwen
+    called it 40 times until the server refused («System message must be at the beginning»). Kibo logs every
+    answer itself: a skill's own tools never include log_action, and nothing left means a plain answer."""
+    from kibo import planner
+    from kibo import skills as sk
+    monkeypatch.setattr(sk, "dynamic", lambda: [{"name": "web-hoy", "tools": ["web_search", "log_action"]},
+                                                {"name": "notas", "tools": ["read_note", "log_action"]}])
+    assert planner.allowed("web-hoy", planner.tools_for("web-hoy")) == []
+    assert planner.tools_for("notas") == ["read_note"]
