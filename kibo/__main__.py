@@ -187,6 +187,21 @@ def edit_skill_flow(name: str, text: str, session: agent.Session) -> None:
     create_skill_flow(text, editing=name, change=change)
 
 
+# «y ahora se llame prueba3»: the model kept /prueba1 (2026-12-07); the owner's new name is applied as said
+RENAME_RE = re.compile(r"\b(?:se llame|ll[aá]mal[ao]|ll[aá]mese|renombr\w*(?:\s+a)?|(?:cambi\w*|pon\w*)\s+(?:el|de)\s+"
+                       r"nombre\s+(?:a|por)|call it|rename(?:d)?(?: it)? to)\s+[«\"'/]?([\w-]+)", re.I)
+
+
+def _renamed(draft, editing: str, asked: list[str]) -> None:
+    from . import skills
+    names = [m.group(1) for a in asked for m in RENAME_RE.finditer(a)]
+    if not names:
+        return
+    draft.name = skills.slugify(names[-1], 40)
+    for f in ("description", "instructions"):  # «Cuando diga /prueba1…» follows the new name
+        setattr(draft, f, re.sub(rf"/{re.escape(editing)}\b", f"/{draft.name}", getattr(draft, f)))
+
+
 def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
     """Owner asked for a skill, or (editing = its name) to change one of theirs: draft → show it → save / change /
     discard. Nothing is written without the owner's «s»."""
@@ -199,10 +214,11 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
                  + (f" · c = {ext.label}" if ext else ""), "l",
                  options=[("l", "Yo, en local"), *([("c", ext.label)] if ext else [])])
     drafter = skills.draft_external if who == "c" and ext and delegate.budget_left() > 0 else skills.draft_local
-    draft, fb = None, ""
-    if editing:  # the skill as it is now is the draft; the owner's words are the change
+    draft, fb, asked = None, "", []
+    if editing:  # the skill as it is now is the draft; the owner's words are the request and the change
         draft = skills.parse(skills._own_path(editing).read_text(encoding="utf-8"), f"{editing}.md")
-        draft.name, text, fb = editing, draft.description, change or text
+        draft.name, fb = editing, change or text
+        asked = [fb]
     for _ in range(4):
         err, before = None, draft
         with ui.thinking("Redactando la skill…" if not fb else "Aplicando el cambio…"):
@@ -216,6 +232,8 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
         if err:
             ui.error(f"No he podido redactarla: {err}")
             return
+        if editing:
+            _renamed(draft, editing, asked)
         if before is not None and _same_skill(draft, before):
             ui.warn(f"No he conseguido aplicar «{fb}»: el borrador sigue igual. Prueba a decirlo de otra forma o "
                     "elige c (otra IA) al crearla.")
@@ -242,7 +260,10 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
             ui.ok(f"Skill guardada. La usaré cuando me lo pidas así, o con /{draft.name}. La encuentras en Skills.")
             return
         if choice in ("e", "s", "si", "sí"):
-            fb = ui.ask("¿Qué cambio?") or "; ".join(errs)
+            more = ui.ask("¿Qué cambio?") or "; ".join(errs)
+            # every change of this card, not only the last: «Cambiar algo» brought back the old phrase (2026-12-07)
+            asked.append(more)
+            fb = " Y además: ".join(asked) if editing else more
             continue
         ui.info("Vale, la dejo como estaba." if editing else "Descartada, no he guardado nada.")
         agent.log(text, "Skill draft discarded by owner", ["skills"], "ok")

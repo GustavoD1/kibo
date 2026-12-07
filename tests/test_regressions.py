@@ -858,7 +858,7 @@ def test_a_skill_is_changed_from_the_chat_only_after_the_owners_yes(monkeypatch)
         monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "n")
         chat.handle_one("mete eso en la skill zz-hola", session, None)
         assert "Di hola." in p.read_text()  # «n»: nothing changes
-        assert seen[0][0] == "Saluda." and "Que diga buenas tardes." in seen[0][1] and seen[0][2] == "Di hola."
+        assert seen[0][0] == "mete eso en la skill zz-hola" and "Que diga buenas tardes." in seen[0][1] and seen[0][2] == "Di hola."
         monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "s" if "guardar" in q else "l")
         chat.handle_one("cambia la skill zz-hola para que diga buenas tardes", session, None)
         assert "Di buenas tardes." in p.read_text() and "status: active" in p.read_text()
@@ -956,3 +956,40 @@ def test_an_action_the_answer_claims_but_did_not_happen_is_flagged(monkeypatch):
     monkeypatch.setattr(ui, "answer", lambda text, *a, **k: warned.append(a[3] if len(a) > 3 else k.get("warnings")))
     chat.handle_one("usa l askill del escudo sevilla", agent.Session(), None, allow_npu=False)
     assert any("no he creado" in w for w in warned[-1] or [])
+
+
+def test_renaming_a_skill_from_the_chat_keeps_every_change(monkeypatch):
+    """2026-12-07: «edítame la skill de prueba1 y ahora se llame prueba3, … que diga Espero que estés bien»: the card
+    kept /prueba1, and «Cambiar algo» brought back the old phrase (the old description was sent as the request)."""
+    from unittest.mock import MagicMock
+
+    from kibo import __main__ as chat
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-prueba1.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-prueba1", description="Cuando diga /zz-prueba1, dirá «Como "
+                                                 "te encuentras».", instructions="1. Decir: Como te encuentras.")))
+    skills.INDEX.write_text(skills.INDEX.read_text() + "\n" + skills._row(skills.SkillDraft(
+        name="zz-prueba1", description="x", instructions="x")) + "\n")
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    seen = []
+
+    def drafter(request, fb, before):  # the model keeps the old name, as Qwen did
+        seen.append((request, fb))
+        return skills.SkillDraft(name=before.name, description=f"Cuando diga /{before.name}, saluda.",
+                                 instructions="1. Decir: Espero que estés bien.")
+    monkeypatch.setattr(skills, "draft_local", drafter)
+    answers = iter(["l", "e", "más corto", "s"])
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: next(answers))
+    q = ("Quiero que me edites la skill de zz-prueba1 y ahora se llame zz-prueba3, cuando la llame quiero que diga "
+         "Espero que estes bien")
+    try:
+        chat.handle_one(q, chat.agent.Session(), None)
+        new = skills.SKILLS_DIR / "zz-prueba3.md"
+        assert new.is_file() and not p.exists() and "/zz-prueba3" in new.read_text()
+        assert seen[0][0] == q  # the owner's words are the request, not the old description
+        assert "se llame zz-prueba3" in seen[1][1] and "más corto" in seen[1][1]  # the 2nd round keeps the 1st
+    finally:
+        p.unlink(missing_ok=True)
+        (skills.SKILLS_DIR / "zz-prueba3.md").unlink(missing_ok=True)

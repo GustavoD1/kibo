@@ -122,7 +122,8 @@ def _schema_prompt(description: str, feedback: str = "", previous: SkillDraft | 
         return head
     return (f"{head}\n\nBorrador actual:\n{previous.model_dump_json()}\n\n"
             f"CAMBIO QUE PIDE EL OWNER (manda sobre el borrador): «{feedback}».\n"
-            "Devuelve el borrador con ese cambio aplicado de verdad y deja igual todo lo demás.")
+            "Devuelve el borrador con ese cambio aplicado de verdad y deja igual todo lo demás. description e "
+            "instructions deben decir lo mismo después del cambio (si cambia lo que dice o hace, cámbialo en las dos).")
 
 
 def draft_local(description: str, feedback: str = "", previous: SkillDraft | None = None) -> SkillDraft:
