@@ -911,3 +911,16 @@ def test_an_attached_document_is_read_not_split_or_searched(monkeypatch):
     assert searched
     chat.handle("¿Qué tiempo hace hoy en Madrid?", s, None)  # another subject: the document stays out
     assert DOC not in given[-1][0] and given[-1][1] is False
+
+
+def test_files_made_in_the_chat_have_no_folders(tmp_path, monkeypatch):
+    """2026-12-07: «créame un md para una skill» → skill-nvidia-ceo-firing/SKILL.md, a folder in the chat that the
+    download could not reach («método no disponible»). The chat's files are loose files."""
+    from kibo import edits
+    seen = {}
+    monkeypatch.setattr(core, "answer_one", lambda text, session, p=None: seen.update(st=session.folder.staging))
+    s = agent.Session(files_dir=tmp_path / "f")
+    core.document_in_chat("créame un md", s)
+    with pytest.raises(core.Refused, match="sin carpetas"):
+        edits.write_file(seen["st"], "skill-nvidia-ceo-firing/SKILL.md", "x")
+    edits.write_file(seen["st"], "skill-nvidia-ceo-firing.md", "x")
