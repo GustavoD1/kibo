@@ -67,6 +67,17 @@ function Feedback({ chatId, index, sentiment, onDone }: { chatId: string; index:
   );
 }
 
+/** Reads this answer aloud; pressing it again while it is being read stops it. */
+function ReadAloud({ chatId, index }: { chatId: string; index: number }) {
+  const [err, setErr] = useState("");
+  const read = () => { setErr(""); api(`/api/chats/${chatId}/speak`, { method: "POST", body: JSON.stringify({ index }) })
+    .catch((e) => setErr(e instanceof ApiError ? e.detail : "No se pudo leer")); };
+  return <>
+    <button aria-label="Leer en voz alta" title="Leer en voz alta (otra vez: parar)" onClick={read}><Icon name="sound" /></button>
+    {err && <span className="err" role="alert">{err}</span>}
+  </>;
+}
+
 export default function Message({ msg, chatId, index }: { msg: Msg; chatId: string; index: number }) {
   const [fb, setFb] = useState<"bien" | "mal" | null>(null);
   if (msg.role === "user") {
@@ -104,6 +115,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
           <button aria-label="Me gusta" aria-pressed={fb === "bien"} onClick={() => setFb(fb === "bien" ? null : "bien")}><Icon name="good" /></button>
           <button aria-label="No me gusta" aria-pressed={fb === "mal"} onClick={() => setFb(fb === "mal" ? null : "mal")}><Icon name="bad" /></button>
         </>}
+        {index >= 0 && <ReadAloud chatId={chatId} index={index} />}
         <button aria-label="Copiar" onClick={() => navigator.clipboard.writeText(msg.text)}><Icon name="copy" /> Copiar</button>
       </div>
       {fb && <Feedback key={fb} chatId={chatId} index={index} sentiment={fb} onDone={() => setFb(null)} />}

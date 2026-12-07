@@ -159,6 +159,9 @@ def with_notes(request: str, limit: int = 4) -> str:
             f"responderle, p. ej. «te gusta», «tienes». Cítalas si las usas; ignóralas si no vienen al caso.)\n{notes}")
 
 
+TOOLS_EXHAUSTED = re.compile(r"exceeded max retries|request_limit|Exceeded maximum retries", re.I)
+
+
 @dataclass
 class RunResult:
     answer: str
@@ -182,7 +185,11 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     instructions = prompt.build(route.skill, today_str())
     meta = dict(request=request, profile=choice.profile.name, model=choice.profile.model, skill=route.skill,
                 weight=route.weight, instructions=instructions, tools=route.tools)
-    follow = session.follow_up(request)  # the subject is in the earlier turns, not in the notes
+    from .skills import dynamic
+    own = route.skill in {sk["name"] for sk in dynamic()}
+    # 2026-12-06: «/prueba1» three times: a short repeat read as a follow-up («no repitas lo que ya dijiste») and
+    # the model did something else each time. Asking for a skill again means doing it again.
+    follow = session.follow_up(request) and not own  # the subject is in the earlier turns, not in the notes
     prompt_text = (with_notes(request) if route.skill == "query-vault" and not route.no_vault and not follow
                    else request)
     if route.no_vault:
@@ -199,12 +206,24 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     if follow:  # 2026-12-04: «háblame en más detalle» got the previous answer pasted again
         prompt_text += ("\n\n(Sigue la conversación: no repitas lo que ya dijiste; ve directo a lo nuevo que pide, "
                         "con datos concretos.)")
+    if own:
+        prompt_text += (f"\n\n(El owner te pide la skill «{route.skill}»: haz exactamente lo que dicen sus "
+                        "instrucciones, aunque ya lo hicieras antes en esta conversación, y nada más.)")
     prompt_text += lang.hint()
     before = _snapshot()
     server.touch(busy=True)
     with capture_run_messages() as captured:
         try:
-            result = agent.run_sync(prompt_text, message_history=session.messages() or None)
+            try:
+                result = agent.run_sync(prompt_text, message_history=session.messages() or None)
+            except Exception as exc:
+                if not TOOLS_EXHAUSTED.search(str(exc)) or route.tools == []:
+                    raise
+                # 2026-12-06: «Tool 'read_note' exceeded max retries count of 4» ended the reply. The tools
+                # gave up, not the question: answer once more without them, with what the prompt already has.
+                result = _agent(choice.profile, route.skill, thinking=False, tools=[]).run_sync(
+                    prompt_text + "\n\n(Las herramientas han fallado: responde con lo que ya tienes, sin llamarlas.)",
+                    message_history=session.messages() or None)
         except Exception as exc:
             server.touch(busy=False)  # report what really happened before failing
             changes = _diff(before, _snapshot())
@@ -217,7 +236,9 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     server.touch(busy=False)
     tools = [p.tool_name for m in result.new_messages() for p in getattr(m, "parts", [])
              if isinstance(p, ToolCallPart)]
-    return RunResult(result.output, tools, changes, bad_links(result.output), choice.profile.name,
+    from . import web
+    answer, _ = web.keep_real_links(result.output, web.seen_text(result.all_messages()))
+    return RunResult(answer, tools, changes, bad_links(answer), choice.profile.name,
                      choice.profile.model, time.time() - t0)
 
 

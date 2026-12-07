@@ -13,12 +13,10 @@
 .lib label { display: block; font-size: 13px; color: var(--soft); margin-bottom: 8px; }
 .lib input, .dlg textarea, .dlg select { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--txt); background: var(--bg); border: 1px solid var(--line2); border-radius: 7px; padding: 6px 9px; }
 .lib .row, .dlg .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
-.lib button, .dlg .tabs button { font: inherit; color: var(--txt); background: var(--surface); border: 1px solid var(--line2); border-radius: 7px; padding: 5px 12px; cursor: pointer; }
+.lib button { font: inherit; color: var(--txt); background: var(--surface); border: 1px solid var(--line2); border-radius: 7px; padding: 5px 12px; cursor: pointer; }
 .lib button.go { background: var(--jade); color: var(--on-jade); border-color: var(--jade); }
-.lib button:focus-visible, .lib input:focus-visible, .dlg .tabs button:focus-visible, .dlg textarea:focus-visible, .dlg select:focus-visible, .dlg input:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+.lib button:focus-visible, .lib input:focus-visible, .dlg textarea:focus-visible, .dlg select:focus-visible, .dlg input:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
 .dlg.wide { width: min(620px, 94vw); max-height: 90vh; overflow-y: auto; }
-.dlg .tabs { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
-.dlg .tabs button.on { border-color: var(--jade); }
 .dlg fieldset { border: 1px solid var(--line); border-radius: 7px; margin: 0 0 8px; padding: 6px 10px; }
 .dlg fieldset legend { font-size: 13px; color: var(--soft); }
 .dlg .chk { display: flex; gap: 8px; align-items: baseline; }
@@ -39,3 +37,12 @@
 .lib .psteps li.next .pt { color: var(--txt); font-weight: 600; }
 .lib .psteps .guide { margin: 4px 0 0; font-size: 13px; }
 .lib .psteps .row { justify-content: flex-start; margin-top: 8px; }
+.card.off h3, .card.off .clamp { opacity: 0.55; }
+.lib .why { font-size: 13px; }
+.lib .head .row { margin-top: 0; }
+.lib details.core > summary { cursor: pointer; list-style-position: inside; }
+.dlg .preview h3 { font-size: 15px; margin: 0 0 4px; }
+.dlg .row .lnk { margin-right: auto; }
+.lib input[hidden] { display: none; }
+.lib .card .row { align-items: center; }
+.lib .card .row .sw + .hint { margin-right: auto; }

@@ -71,7 +71,9 @@ def read_note(path: str) -> str:
     try:
         text = check_read(path).read_text(encoding="utf-8")
     except GuardError as exc:
-        raise ToolFailure(str(exc)) from exc
+        # an answer, not an error: four errors in a row aborted the whole reply (2026-12-06, «/prueba1»)
+        return (f"No se puede leer «{path}»: {exc}. No la pidas otra vez; usa list_notes o search para encontrar "
+                "la ruta, o responde con lo que ya tienes.")
     if len(text) > MAX_READ_CHARS:
         text = text[:MAX_READ_CHARS] + f"\n\n[truncated at {MAX_READ_CHARS} chars]"
     return text

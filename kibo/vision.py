@@ -130,7 +130,7 @@ def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
     except Exception as exc:  # noqa: BLE001
         ui.error(f"No he podido mirar la foto: {str(exc).splitlines()[0][:200]}")
         return None
-    out = result.output
+    out, _ = web.keep_real_links(result.output, web.seen_text(result.all_messages()))
     ui.answer(out, profile.name, time.time() - t0, trace=trace, bad=agent.bad_links(out),
               urls=ctx.urls if ctx else None, extra="🖼️ foto")
     session.remember(text, out)

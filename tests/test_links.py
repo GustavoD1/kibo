@@ -62,7 +62,7 @@ def test_web_off_says_the_link_is_not_opened(monkeypatch, capsys):
 
 def test_page_footnotes_are_dropped(monkeypatch):
     class R:
-        status_code, headers, text = 200, {"content-type": "text/html"}, "<html></html>"
+        status_code, headers, text, url = 200, {"content-type": "text/html"}, "<html></html>", URL
     monkeypatch.setattr(web.httpx, "get", lambda *a, **k: R())
     import trafilatura
     monkeypatch.setattr(trafilatura, "extract", lambda *a, **k: "Valencia[15] y arroz[17][21] [cita requerida]")
@@ -81,3 +81,16 @@ def test_web_off_current_question_warns_and_tells_the_model_not_to_invent(monkey
     monkeypatch.setattr(main.delegate, "should_escalate", lambda *a: False)
     main.handle_one("¿Qué tiempo hace hoy en Madrid?", agent.Session(), None, allow_npu=False)
     assert "desactivado en Ajustes" in capsys.readouterr().out and "desactivado" in seen["no_web"]
+
+
+def test_a_page_brings_its_main_image(monkeypatch):
+    """2026-12-06: «el enlace del escudo del Sevilla» gave pages, never the crest. A page's main image (og:image)
+    goes with its text, so the model can give it as a real link."""
+    page = ('<html><head><meta property="og:image" content="/img/escudo.png"><title>Escudo</title></head>'
+            '<body><article><p>' + "El escudo del club tiene una historia larga. " * 20 + '</p></article></body></html>')
+
+    class R:
+        status_code, headers, text, url = 200, {"content-type": "text/html"}, page, "https://club.example/escudo"
+    monkeypatch.setattr(web.httpx, "get", lambda *a, **k: R())
+    out = web.fetch("https://club.example/escudo")
+    assert out.startswith("El escudo del club") and out.endswith("Imagen principal de la página: https://club.example/img/escudo.png")

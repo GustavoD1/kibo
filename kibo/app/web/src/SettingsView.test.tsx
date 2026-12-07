@@ -121,13 +121,13 @@ describe("SettingsView", () => {
     expect(await screen.findByText("Hay una versión nueva: 0.3.0")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Instalar" })).toBeNull();
   });
-  it("the web switch saves and stays in sync with the top bar", async () => {
+  it("the read-aloud and web switches save", async () => {
     const f = setup(<TopBar />);
     const sw = await screen.findByRole("switch", { name: "Buscar en internet cuando haga falta" });
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    const speak = screen.getByRole("button", { name: "Leer en voz alta" });
-    fireEvent.click(await screen.findByRole("switch", { name: "Leer en voz alta" }));
-    await waitFor(() => expect(speak.getAttribute("aria-pressed")).toBe("true"));
+    const speak = await screen.findByRole("switch", { name: "Leer en voz alta" });
+    fireEvent.click(speak);
+    await waitFor(() => expect(speak.getAttribute("aria-checked")).toBe("true"));
     fireEvent.click(sw);
     expect(sw.getAttribute("aria-checked")).toBe("false");
     const c = f.mock.calls.filter((c) => c[0] === "/api/settings" && c[1]?.method === "POST");
