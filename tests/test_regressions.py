@@ -924,3 +924,35 @@ def test_files_made_in_the_chat_have_no_folders(tmp_path, monkeypatch):
     with pytest.raises(core.Refused, match="sin carpetas"):
         edits.write_file(seen["st"], "skill-nvidia-ceo-firing/SKILL.md", "x")
     edits.write_file(seen["st"], "skill-nvidia-ceo-firing.md", "x")
+
+
+@pytest.mark.parametrize("q", [
+    "Quiero que me crees una skill que cuando la llame me mande el escudo del sevilla",   # 2026-12-07
+    "créame una skill para resumir mis notas",
+    "hazme una skill que me salude",
+    "make me a skill that greets me",
+])
+def test_create_skill_requests(q):
+    assert router.route(q).skill == "create-skill"
+
+
+@pytest.mark.parametrize("q", [
+    "Creame un md para una skill en la que al llamarla me genere un pdf de una pagina",   # a file, not a skill
+    "¿crees que la skill prueba1 funciona bien?",
+    "qué hace la skill prueba1",
+])
+def test_not_create_skill_requests(q):
+    assert router.route(q).skill != "create-skill"
+
+
+def test_an_action_the_answer_claims_but_did_not_happen_is_flagged(monkeypatch):
+    """2026-12-07: «usa la skill del escudo sevilla» → «¡Listo! He generado el archivo… Puedes descargarlo» with no
+    skill, no file and nothing to download."""
+    chat, _, _ = _doc_turns(monkeypatch)
+    monkeypatch.setattr(agent, "run", lambda *a: agent.RunResult(
+        "¡Listo! He generado el archivo con el escudo del Sevilla FC. Puedes descargarlo ahora mismo.",
+        [], [], [], "diario", "m", 1.0))
+    warned = []
+    monkeypatch.setattr(ui, "answer", lambda text, *a, **k: warned.append(a[3] if len(a) > 3 else k.get("warnings")))
+    chat.handle_one("usa l askill del escudo sevilla", agent.Session(), None, allow_npu=False)
+    assert any("no he creado" in w for w in warned[-1] or [])
