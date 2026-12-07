@@ -80,7 +80,7 @@ def test_busy_and_stop_during_ask(env, monkeypatch):
 def test_attachments(env, monkeypatch):
     runner, events, wait = env
     seen = []
-    fake(monkeypatch, lambda text, session, folder, confirm=None: seen.append(text) or session)
+    fake(monkeypatch, lambda text, session, folder, confirm=None: seen.append((text, session.docs)) or session)
     chat = chats.new("chat")
     chats.save(chat)
     d = chats.ROOT / "files" / chat.id
@@ -88,8 +88,14 @@ def test_attachments(env, monkeypatch):
     (d / "a.txt").write_text("contenido de a")
     runner.submit(chat.id, "lee", ["a.txt"])
     wait()
-    assert "[Adjunto: a.txt]\ncontenido de a" in seen[0]
+    # 2026-12-07: the document goes apart from the owner's words (it was split into «1 de 2 / 2 de 2»)
+    assert seen[0][0] == "lee" and "[Adjunto: a.txt]\ncontenido de a" in seen[0][1]
     assert not any(e["type"] == "warn" and "fotos" in e["text"] for e in events)
+    runner.submit(chat.id, "¿y quién lo escribió?", [])  # a follow-up still has it
+    wait()
+    assert "contenido de a" in seen[1][1]
+    reopened = Runner(lambda ev: None)  # the app restarted: the chat's last document is read again
+    assert "contenido de a" in reopened._session(chats.load(chat.id))[0].docs
 
 
 def test_error_frees_runner(env, monkeypatch):
