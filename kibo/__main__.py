@@ -521,8 +521,9 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
 
 # 2026-12-07: the attached Word went in the owner's words: split into «1 de 2 / 2 de 2», answered from the web,
 # then forgotten («no tengo acceso a ese Word»). It goes apart, and to the model only on the turns about it.
-DOC_NOTE = ("\n\n(El owner pregunta por el documento adjunto de arriba: responde con lo que pone en él. Si algo no "
-            "lo pone, dilo; no lo inventes.)")
+DOC_NOTE = ("\n\n(El owner pregunta por el documento adjunto de arriba: responde con lo que pone en él. Lo que no "
+            "ponga —p. ej. el autor de un libro resumido— dilo solo si lo sabes con seguridad y avisa de que no viene "
+            "en el documento; si no, dilo. No lo inventes.)")
 # «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
 CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
                       r"descargado)|(ya )?puedes descargarl[oa])\b", re.I)
