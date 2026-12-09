@@ -120,15 +120,29 @@ def test_one_empezar_then_every_kibo_step_ticked_off_in_order(monkeypatch):
     assert plan.steps[0].result == "hecho: reparto de días"
 
 
-def test_a_step_for_claude_still_asks_and_the_owners_are_only_marked(monkeypatch):
+def test_a_step_for_claude_still_asks_and_the_owners_step_asks_the_owner(monkeypatch):
+    """2026-12-07: «se ha saltado ese primer paso» (Preguntar al dueño por sus datos): the owner's step was only
+    marked and Kibo went on assuming. Now Kibo asks it in the chat and the next steps see the answer."""
     plan = _plan(_step("decidir el hosting", plans.OWNER), _step("resumir mis notas"),
                  _step("escribir el script", "claude", code=True))
-    chat = _terminal(monkeypatch, ["n"])  # asked only for Claude's step
-    sent = []
-    monkeypatch.setattr(chat, "handle_one", lambda t, *a, **k: "resumen hecho")
+    chat = _terminal(monkeypatch, ["Hetzner, 5 euros al mes", "n"])  # the owner's step, then Claude's
+    monkeypatch.setattr(ui, "interactive", lambda: True)
+    sent, seen = [], []
+    monkeypatch.setattr(chat, "handle_one", lambda t, s, *a, **k: seen.append(list(s.turns)) or "resumen hecho")
     monkeypatch.setattr(chat, "_external_answer", lambda *a: sent.append(a) or "x")
     chat.run_plan(plan, chat.agent.Session())
-    assert [s.status for s in plan.steps] == ["owner", "done", "rejected"] and not sent
+    assert [s.status for s in plan.steps] == ["done", "done", "rejected"] and not sent
+    assert plan.steps[0].result == "Hetzner, 5 euros al mes"
+    assert seen[0][-1][1] == "Hetzner, 5 euros al mes"  # the local step sees the owner's answer
+
+
+def test_an_unanswered_owners_step_is_left_to_the_owner(monkeypatch):
+    plan = _plan(_step("probar en su máquina", plans.OWNER), _step("resumir"))
+    chat = _terminal(monkeypatch, [""])
+    monkeypatch.setattr(ui, "interactive", lambda: True)
+    monkeypatch.setattr(chat, "handle_one", lambda *a, **k: "ok")
+    chat.run_plan(plan, chat.agent.Session())
+    assert [s.status for s in plan.steps] == ["owner", "done"]
 
 
 def test_a_failed_step_stops_the_plan(monkeypatch):

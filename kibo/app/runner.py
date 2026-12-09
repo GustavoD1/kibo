@@ -267,8 +267,12 @@ class Runner:
         files_dir = chats.ROOT / "files" / chat.id if chat.mode == "chat" else None
         m = chat.messages
         log = [(a["text"], b["text"]) for a, b in zip(m, m[1:]) if a.get("role") == "user" and b.get("role") == "kibo"]
-        self._sessions[chat.id] = (agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log,
-                                                    files_dir=files_dir), folder)
+        session = agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log, files_dir=files_dir)
+        # reopened after a restart: the chat's last document is still there for «el word de arriba»
+        prior = m[:-1] if m and m[-1].get("role") == "user" else m  # not this turn's own message: _turn reads it
+        last = next((x["files"] for x in reversed(prior) if x.get("role") == "user" and x.get("files")), [])
+        session.docs = self._attachments(chat.id, [f for f in last if Path(f).suffix.lower() not in IMAGE_TYPES])[0]
+        self._sessions[chat.id] = (session, folder)
         return self._sessions[chat.id]
 
     def _turn(self, tid: str, chat, text: str, files: list[str]) -> None:
@@ -285,7 +289,10 @@ class Runner:
             vision.answer(text + docs, images or [Path(p) for p in session.images], session)
             return
         session.images = []
-        self._sessions[chat.id] = (main.run_line(text + docs, session, folder), folder)
+        if docs:  # apart from the owner's words (2026-12-07: a Word in them was split into steps and searched)
+            session.docs, session.docs_at = docs, len(session.log)
+            text = text.strip() or "¿De qué trata este documento?"
+        self._sessions[chat.id] = (main.run_line(text, session, folder), folder)
 
     def join(self, timeout: float) -> None:
         """Wait up to `timeout` seconds for the running turn to finish (after stop(), so its chat gets saved)."""
