@@ -58,9 +58,12 @@ FOLLOW_UP = re.compile(r"\b(es[eoa]s?|est[eoa]?s?|aquel(la|lo)?|lo anterior|lo d
                        r"tu respuesta|lo que me (has|diste)|el mismo|la misma|otra vez|contin[uú]a|sigue|"
                        r"m[aá]s corto|m[aá]s largo|(h[aá]z|mej[oó]ra|c[aá]mbia|ampl[ií]a|res[uú]me|exp[lí]ica|"
                        r"trad[uú]ce|corr[ií]ge|reh[aá]z|ad[aá]pta|revi?sa|simpl[ií]fica|ac[oó]rta|al[aá]rga|"
-                       r"p[aá]sa|conv[ií]erte|ord[eé]na|compl[eé]ta)(lo|la|los|las|me|melo|mela|selo))\b", re.I)
+                       r"p[aá]sa|conv[ií]erte|ord[eé]na|compl[eé]ta|b[uú]sca)(lo|la|los|las|me|melo|mela|selo))\b", re.I)
 
 
+# «el word que te he pasado», «¿de quién es el libro?»: only looked at when a document is attached in the chat
+DOC_REF = re.compile(r"\b(documento|doc|docx|word|pdf|archivo|fichero|adjunto|texto|libro|autor\w*|cap[ií]tulo|"
+                     r"p[aá]gina|resumen|lectura)\b", re.I)
 AND_THEN = re.compile(r"\s*[¿¡]?\s*(y|and)\s", re.I)  # «¿y quién fue el máximo goleador?» after the World Cup
 
 
@@ -79,6 +82,12 @@ class Session:
     log: list = field(default_factory=list)     # every turn, unclipped: what «guarda este chat» copies
     files_dir: object = None          # the app chat's files folder: documents Kibo creates in a chat go there
     doc_folder: object = None         # core.Folder over files_dir, kept so «bórralo» / «cámbialo» reach it
+    docs: str = ""                    # the documents last attached in the app's chat, apart from the owner's words
+    docs_at: int = -1                 # len(log) when they were attached: that turn is about them
+
+    def about_docs(self, text: str) -> bool:
+        """This turn is about the attached document: the turn it came with, a follow-up, or one that names it."""
+        return bool(self.docs) and (self.docs_at == len(self.log) or self.follow_up(text) or bool(DOC_REF.search(text)))
 
     def remember(self, question: str, answer: str | None) -> None:
         if answer:
@@ -191,7 +200,7 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     # the model did something else each time. Asking for a skill again means doing it again.
     follow = session.follow_up(request) and not own  # the subject is in the earlier turns, not in the notes
     prompt_text = (with_notes(request) if route.skill == "query-vault" and not route.no_vault and not follow
-                   else request)
+                   and not route.docs else request)
     if route.no_vault:
         prompt_text += "\n\n(Responde solo con lo que sabes y razonando tú; no uses sus notas.)"
     if route.web is not None:

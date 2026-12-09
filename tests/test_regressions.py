@@ -858,9 +858,197 @@ def test_a_skill_is_changed_from_the_chat_only_after_the_owners_yes(monkeypatch)
         monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "n")
         chat.handle_one("mete eso en la skill zz-hola", session, None)
         assert "Di hola." in p.read_text()  # «n»: nothing changes
-        assert seen[0][0] == "Saluda." and "Que diga buenas tardes." in seen[0][1] and seen[0][2] == "Di hola."
+        assert seen[0][0] == "mete eso en la skill zz-hola" and "Que diga buenas tardes." in seen[0][1] and seen[0][2] == "Di hola."
         monkeypatch.setattr(ui, "ask", lambda q, *a, **k: "s" if "guardar" in q else "l")
         chat.handle_one("cambia la skill zz-hola para que diga buenas tardes", session, None)
         assert "Di buenas tardes." in p.read_text() and "status: active" in p.read_text()
     finally:
         p.unlink(missing_ok=True)
+
+
+# ---------- 2026-12-07: the owner's round in Kibo.app ----------
+
+DOC = ("\n\n[Adjunto: RESUMEN 2 TIS.docx]\nEl nacimiento del fanatismo: el monoteísmo, Akenatón y luego Teodosio. "
+       "Ashoka y la tolerancia; y después las cruzadas.")
+
+
+def _doc_turns(monkeypatch):
+    """handle()/handle_one() up to the local model, which records what it was given."""
+    from kibo import __main__ as chat
+    from kibo import config, npu, web
+    monkeypatch.setattr(config, "WEB_ANSWERS", True)
+    monkeypatch.setattr(npu, "needs_web", lambda q: True)  # the worst case: the sentence alone looks current
+    monkeypatch.setattr(npu, "beyond_doc", lambda q: False)
+    monkeypatch.setattr(npu, "answer_from_vault", lambda q: pytest.fail("the Apple model has not seen the document"))
+    monkeypatch.setattr(chat.planner, "plan", lambda q: None)
+    monkeypatch.setattr(chat.server, "ensure", lambda p: None)
+    monkeypatch.setattr(chat.delegate, "should_escalate", lambda *a: False)
+    monkeypatch.setattr(agent, "log", lambda *a, **k: None)
+    searched, given = [], []
+    monkeypatch.setattr(web, "context", lambda *a, **k: searched.append(a[0]))
+    monkeypatch.setattr(ui, "step", lambda *a: pytest.fail(f"split into steps: {a}"))
+
+    def run(req, route, choice, session):
+        given.append((req, route.docs))
+        return agent.RunResult("respuesta", [], [], [], "diario", "m", 1.0)
+    monkeypatch.setattr(agent, "run", run)
+    return chat, searched, given
+
+
+def test_an_attached_document_is_read_not_split_or_searched(monkeypatch):
+    """2026-12-07: a Word attached → «1 de 2 / 2 de 2» with pieces of it in the chat, an answer from the web, then
+    another book and author, then «no tengo acceso a ese Word». The document goes apart from the owner's words:
+    never split, no web unless asked, and it stays for the questions about it."""
+    chat, searched, given = _doc_turns(monkeypatch)
+    s = agent.Session(docs=DOC)
+    chat.handle("Dime de que trata este documento y algo interesante al respecto", s, None)
+    assert given[-1] == ("Dime de que trata este documento y algo interesante al respecto" + DOC + chat.DOC_NOTE,
+                         True) and not searched
+    for q in ("De quien es ese libro que trata el word",
+              "Me refiero al word que te he pasado de quien es el libro y como se llama"):
+        chat.handle(q, s, None)
+        assert DOC in given[-1][0] and not searched, q
+    chat.handle("busca en internet quién era Ashoka", s, None)  # asked for the web: it may search
+    assert searched
+    chat.handle("¿Qué tiempo hace hoy en Madrid?", s, None)  # another subject: the document stays out
+    assert DOC not in given[-1][0] and given[-1][1] is False
+
+
+def test_files_made_in_the_chat_have_no_folders(tmp_path, monkeypatch):
+    """2026-12-07: «créame un md para una skill» → skill-nvidia-ceo-firing/SKILL.md, a folder in the chat that the
+    download could not reach («método no disponible»). The chat's files are loose files."""
+    from kibo import edits
+    seen = {}
+    monkeypatch.setattr(core, "answer_one", lambda text, session, p=None: seen.update(st=session.folder.staging))
+    s = agent.Session(files_dir=tmp_path / "f")
+    core.document_in_chat("créame un md", s)
+    with pytest.raises(core.Refused, match="sin carpetas"):
+        edits.write_file(seen["st"], "skill-nvidia-ceo-firing/SKILL.md", "x")
+    edits.write_file(seen["st"], "skill-nvidia-ceo-firing.md", "x")
+
+
+@pytest.mark.parametrize("q", [
+    "Quiero que me crees una skill que cuando la llame me mande el escudo del sevilla",   # 2026-12-07
+    "créame una skill para resumir mis notas",
+    "hazme una skill que me salude",
+    "make me a skill that greets me",
+])
+def test_create_skill_requests(q):
+    assert router.route(q).skill == "create-skill"
+
+
+@pytest.mark.parametrize("q", [
+    "Creame un md para una skill en la que al llamarla me genere un pdf de una pagina",   # a file, not a skill
+    "¿crees que la skill prueba1 funciona bien?",
+    "qué hace la skill prueba1",
+])
+def test_not_create_skill_requests(q):
+    assert router.route(q).skill != "create-skill"
+
+
+def test_an_action_the_answer_claims_but_did_not_happen_is_flagged(monkeypatch):
+    """2026-12-07: «usa la skill del escudo sevilla» → «¡Listo! He generado el archivo… Puedes descargarlo» with no
+    skill, no file and nothing to download."""
+    chat, _, _ = _doc_turns(monkeypatch)
+    monkeypatch.setattr(agent, "run", lambda *a: agent.RunResult(
+        "¡Listo! He generado el archivo con el escudo del Sevilla FC. Puedes descargarlo ahora mismo.",
+        [], [], [], "diario", "m", 1.0))
+    warned = []
+    monkeypatch.setattr(ui, "answer", lambda text, *a, **k: warned.append(a[3] if len(a) > 3 else k.get("warnings")))
+    chat.handle_one("usa l askill del escudo sevilla", agent.Session(), None, allow_npu=False)
+    assert any("no he creado" in w for w in warned[-1] or [])
+
+
+def test_renaming_a_skill_from_the_chat_keeps_every_change(monkeypatch):
+    """2026-12-07: «edítame la skill de prueba1 y ahora se llame prueba3, … que diga Espero que estés bien»: the card
+    kept /prueba1, and «Cambiar algo» brought back the old phrase (the old description was sent as the request)."""
+    from unittest.mock import MagicMock
+
+    from kibo import __main__ as chat
+    from kibo import skills
+    p = skills.SKILLS_DIR / "zz-prueba1.md"
+    p.write_text(skills.render(skills.SkillDraft(name="zz-prueba1", description="Cuando diga /zz-prueba1, dirá «Como "
+                                                 "te encuentras».", instructions="1. Decir: Como te encuentras.")))
+    skills.INDEX.write_text(skills.INDEX.read_text() + "\n" + skills._row(skills.SkillDraft(
+        name="zz-prueba1", description="x", instructions="x")) + "\n")
+    monkeypatch.setattr(ui, "_sink", MagicMock())
+    monkeypatch.setattr(chat.executors, "default", lambda: None)
+    monkeypatch.setattr(chat.agent, "log", lambda *a, **k: None)
+    seen = []
+
+    def drafter(request, fb, before):  # the model keeps the old name, as Qwen did
+        seen.append((request, fb))
+        return skills.SkillDraft(name=before.name, description=f"Cuando diga /{before.name}, saluda.",
+                                 instructions="1. Decir: Espero que estés bien.")
+    monkeypatch.setattr(skills, "draft_local", drafter)
+    answers = iter(["l", "e", "más corto", "s"])
+    monkeypatch.setattr(ui, "ask", lambda *a, **k: next(answers))
+    q = ("Quiero que me edites la skill de zz-prueba1 y ahora se llame zz-prueba3, cuando la llame quiero que diga "
+         "Espero que estes bien")
+    try:
+        chat.handle_one(q, chat.agent.Session(), None)
+        new = skills.SKILLS_DIR / "zz-prueba3.md"
+        assert new.is_file() and not p.exists() and "/zz-prueba3" in new.read_text()
+        assert seen[0][0] == q  # the owner's words are the request, not the old description
+        assert "se llame zz-prueba3" in seen[1][1] and "más corto" in seen[1][1]  # the 2nd round keeps the 1st
+    finally:
+        p.unlink(missing_ok=True)
+        (skills.SKILLS_DIR / "zz-prueba3.md").unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("q", [
+    "Generame un .md que defina una skill que al nombrarla me mande una foto del escudo del sevilla",  # 2026-12-07
+    "Pero quiero que lo crees tu y yo me lo descargo",
+    "hazme un txt con la lista",
+])
+def test_a_file_to_make_in_the_chat(q):
+    assert core.wants_write(q)
+
+
+def test_yes_to_kibos_offer_searches_the_web(monkeypatch):
+    """2026-12-07: «¿Qué puntuación tiene este libro?» → «no viene en el documento; si quieres lo busco» → «Sí,
+    búscalo» → the document again; only «en internet» searched, and with the web skill's description as the query."""
+    chat, searched, given = _doc_turns(monkeypatch)
+    from kibo import npu
+    monkeypatch.setattr(npu, "beyond_doc", lambda q: False)
+    s = agent.Session(docs=DOC)
+    s.remember("Que puntuacion tiene este libro", "El documento no incluye la puntuación. Si necesitas que busque la "
+               "puntuación en internet, puedo hacerlo por ti.")
+    chat.handle("Si buscalo", s, None)
+    assert searched == ["Que puntuacion tiene este libro"] and given[-1][1]  # searched, the document still there
+    s.remember("Si buscalo", "x")
+    chat.handle("Buscalo en internet te estoy diciendo", s, None)
+    assert searched[1] == "Que puntuacion tiene este libro"
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("Si buscalo", True), ("Sí, búscalo", True), ("Búscalo", True), ("vale, búscalo en internet", True),
+    ("Buscalo en internet te estoy diciendo", True), ("sí por favor", True),
+    ("Sí, ¿y quién ganó?", False), ("búscame el precio del iPhone 16", False),
+    ("si, busca quién es el autor", False)])
+def test_bare_yes(text, ok):
+    from kibo.__main__ import BARE_YES
+    assert bool(BARE_YES.match(text)) is ok
+
+
+def test_what_a_document_never_has_is_searched(monkeypatch):
+    chat, searched, given = _doc_turns(monkeypatch)
+    from kibo import npu
+    monkeypatch.setattr(npu, "beyond_doc", lambda q: "puntuacion" in q)
+    s = agent.Session(docs=DOC)
+    chat.handle("Que puntuacion tiene este libro", s, None)
+    assert searched and DOC in given[-1][0]
+    chat.handle("Dime los puntos importantes de este documento", s, None)
+    assert len(searched) == 1
+
+
+def test_a_web_skill_answers_without_logging_tools(monkeypatch):
+    """2026-12-07 (live_smoke): buscar-actualidad-web had only log_action left (web_search is done up front) and Qwen
+    called it 40 times until the server refused («System message must be at the beginning»). Kibo logs every
+    answer itself: a skill's own tools never include log_action, and nothing left means a plain answer."""
+    from kibo import planner
+    from kibo import skills as sk
+    monkeypatch.setattr(sk, "dynamic", lambda: [{"name": "web-hoy", "tools": ["web_search", "log_action"]},
+                                                {"name": "notas", "tools": ["read_note", "log_action"]}])
+    assert planner.allowed("web-hoy", planner.tools_for("web-hoy")) == []
+    assert planner.tools_for("notas") == ["read_note"]

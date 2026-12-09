@@ -25,7 +25,7 @@ import sys
 from . import agent, delegate, executors, lang, memory, npu, planner, plans, server, ui
 from . import skills as skills_mod
 from .config import TOOLS_DIR, PROFILES, SAFETY_GB, VAULT
-from .router import LINK_RE, NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
+from .router import EXPLICIT_WEB, LINK_RE, NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
 
 sys.path.insert(0, str(TOOLS_DIR))
 
@@ -187,6 +187,21 @@ def edit_skill_flow(name: str, text: str, session: agent.Session) -> None:
     create_skill_flow(text, editing=name, change=change)
 
 
+# «y ahora se llame prueba3»: the model kept /prueba1 (2026-12-07); the owner's new name is applied as said
+RENAME_RE = re.compile(r"\b(?:se llame|ll[aá]mal[ao]|ll[aá]mese|renombr\w*(?:\s+a)?|(?:cambi\w*|pon\w*)\s+(?:el|de)\s+"
+                       r"nombre\s+(?:a|por)|call it|rename(?:d)?(?: it)? to)\s+[«\"'/]?([\w-]+)", re.I)
+
+
+def _renamed(draft, editing: str, asked: list[str]) -> None:
+    from . import skills
+    names = [m.group(1) for a in asked for m in RENAME_RE.finditer(a)]
+    if not names:
+        return
+    draft.name = skills.slugify(names[-1], 40)
+    for f in ("description", "instructions"):  # «Cuando diga /prueba1…» follows the new name
+        setattr(draft, f, re.sub(rf"/{re.escape(editing)}\b", f"/{draft.name}", getattr(draft, f)))
+
+
 def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
     """Owner asked for a skill, or (editing = its name) to change one of theirs: draft → show it → save / change /
     discard. Nothing is written without the owner's «s»."""
@@ -199,10 +214,11 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
                  + (f" · c = {ext.label}" if ext else ""), "l",
                  options=[("l", "Yo, en local"), *([("c", ext.label)] if ext else [])])
     drafter = skills.draft_external if who == "c" and ext and delegate.budget_left() > 0 else skills.draft_local
-    draft, fb = None, ""
-    if editing:  # the skill as it is now is the draft; the owner's words are the change
+    draft, fb, asked = None, "", []
+    if editing:  # the skill as it is now is the draft; the owner's words are the request and the change
         draft = skills.parse(skills._own_path(editing).read_text(encoding="utf-8"), f"{editing}.md")
-        draft.name, text, fb = editing, draft.description, change or text
+        draft.name, fb = editing, change or text
+        asked = [fb]
     for _ in range(4):
         err, before = None, draft
         with ui.thinking("Redactando la skill…" if not fb else "Aplicando el cambio…"):
@@ -216,6 +232,8 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
         if err:
             ui.error(f"No he podido redactarla: {err}")
             return
+        if editing:
+            _renamed(draft, editing, asked)
         if before is not None and _same_skill(draft, before):
             ui.warn(f"No he conseguido aplicar «{fb}»: el borrador sigue igual. Prueba a decirlo de otra forma o "
                     "elige c (otra IA) al crearla.")
@@ -242,7 +260,10 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
             ui.ok(f"Skill guardada. La usaré cuando me lo pidas así, o con /{draft.name}. La encuentras en Skills.")
             return
         if choice in ("e", "s", "si", "sí"):
-            fb = ui.ask("¿Qué cambio?") or "; ".join(errs)
+            more = ui.ask("¿Qué cambio?") or "; ".join(errs)
+            # every change of this card, not only the last: «Cambiar algo» brought back the old phrase (2026-12-07)
+            asked.append(more)
+            fb = " Y además: ".join(asked) if editing else more
             continue
         ui.info("Vale, la dejo como estaba." if editing else "Descartada, no he guardado nada.")
         agent.log(text, "Skill draft discarded by owner", ["skills"], "ok")
@@ -357,13 +378,19 @@ def core_wants_doc(goal: str, session: agent.Session) -> bool:
 
 def run_plan(plan, session: agent.Session) -> str | None:
     """Every step in order, ticked off in the checklist. Kibo's own steps run without asking (the owner said
-    «Empezar» to the whole plan); a step for an external AI still asks (AGENTS.md: delegating is level B); the
-    owner's steps are only marked. A failed step stops the plan. The last answer is the one the chat keeps."""
+    «Empezar» to the whole plan); a step for an external AI still asks (AGENTS.md: delegating is level B); an
+    owner's step asks the owner, and an empty reply leaves it to them. A failed step stops the plan. The last answer is the one the chat keeps."""
     kept = []
     for i, s in enumerate(plan.steps):
         ui.check_cancel()  # Parar between steps
-        if s.owner == plans.OWNER:
-            s.status = "owner"
+        if s.owner == plans.OWNER:  # 2026-12-07: only marked, Kibo went on assuming; now it asks here
+            _show_plan(plan, i)
+            got = (ui.ask(f"Paso {i + 1}, te toca: {plans.task(s)}", "") or "").strip() if ui.interactive() else ""
+            if got:
+                s.status, s.result = "done", got
+                session.remember(plans.task(s), got)  # the next steps see the owner's answer
+            else:
+                s.status = "owner"
             _show_plan(plan)
             continue
         _show_plan(plan, i)
@@ -513,6 +540,25 @@ def ask_external(ex: "executors.Executor", text: str, session: agent.Session | N
     return _external_answer(ex, text, brief, "elegido por ti")
 
 
+# 2026-12-07: the attached Word went in the owner's words: split into «1 de 2 / 2 de 2», answered from the web,
+# then forgotten («no tengo acceso a ese Word»). It goes apart, and to the model only on the turns about it.
+DOC_NOTE = ("\n\n(El owner pregunta por el documento adjunto de arriba: responde con lo que pone en él. Lo que no "
+            "ponga —p. ej. el autor de un libro resumido— dilo solo si lo sabes con seguridad y avisa de que no viene "
+            "en el documento; si no, dilo. No lo inventes.)")
+DOC_WEB_NOTE = ("\n\n(El owner pregunta por el libro o el tema del documento adjunto de arriba, y eso no viene en él: "
+                "responde con los resultados de internet de abajo, citándolos. Si no lo traen, dilo; no lo inventes.)")
+# «Sí, búscalo» after Kibo offered to search (2026-12-07): it answered from the document again, twice
+OFFERED_WEB = re.compile(r"\b(busqu\w*|buscar\w*|busco)\b[^.?!]{0,50}\b(internet|la web|en l[ií]nea|online)\b", re.I)
+YES_SEARCH = re.compile(r"^\W*(s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|b[uú]sca\w*)\b(\W+\w+){0,5}\W*$",
+                        re.I)
+_FILL = r"s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|pues|eso|b[uú]sca\w*|en internet|en la web|en google|te (lo )?estoy diciendo|te digo"
+BARE_YES = re.compile(rf"^\W*(({_FILL})\b\W*)+$", re.I)
+SEARCH_IT = re.compile(r"\b(b[uú]sca(lo|la|los|las|melo|mela)|search (for )?it|look it up)\b", re.I)
+# «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
+CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
+                      r"descargado)|(ya )?puedes descargarl[oa])\b", re.I)
+
+
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
                local_only: bool = False, force_skill: str | None = None, docs: bool = True) -> str | None:
     r = route(text, force_skill)
@@ -529,29 +575,41 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if r.skill == "query-vault" and SKILLS_Q.search(text) and len(text.split()) <= 12:
         return list_skills_flow()
     ext = executors.get(forced)
+    r.docs = session.about_docs(text)
+    ask = text + session.docs + DOC_NOTE if r.docs else text  # what the models get; routing reads only `text`
     from . import core
     if (docs and r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
             and core.wants_write(text, session.doc_folder)):  # «créame un Word» in the app's chat (2026-12-05)
-        return core.document_in_chat(text, session, forced)
+        return core.document_in_chat(ask, session, forced)
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
         if ui.settings["details"]:
             ui.info(f"📁 Miro la carpeta: {session.folder.last_reason}")
         if forced == "npu":
             ui.info("Apple Intelligence no puede mirar archivos: uso un modelo local.")
-        return core.answer_one(text, session, forced)
+        return core.answer_one(ask, session, forced)
     session.core_msgs = None  # what the folder run read is stale after a different kind of turn
     if r.delegate and ext:
-        out = ask_external(ext, text, session, "code")
+        out = ask_external(ext, ask, session, "code")
         if out is not None:
             return out
     if r.delegate:
-        return offer_delegation(text, "code", session)
+        return offer_delegation(ask, "code", session)
     if (ext or forced == "npu") and r.skill != "query-vault":
         ui.info(f"{ext.label if ext else 'Apple Intelligence'} no puede escribir en tus notas: "
                 "para esto decido yo el modelo.")
         forced, ext = None, None
     why_web = ""
-    if not ext and r.skill == "query-vault" and delegate.web_enabled():
+    q0, a0 = session.turns[-1] if session.turns else ("", "")
+    said_yes = bool(session.turns) and ((YES_SEARCH.match(text) and OFFERED_WEB.search(a0 or "")) or
+                                        bool(SEARCH_IT.search(text)))
+    if said_yes and not ext and delegate.web_enabled():
+        why_web = "me has dicho que lo busque"
+    elif r.docs and not EXPLICIT_WEB.search(text):
+        if not ext and r.skill == "query-vault" and delegate.web_enabled() and npu.beyond_doc(text):
+            why_web = "el documento no trae eso (Apple Intelligence)"
+        else:
+            r.reasons.append("respondo con el documento que me has pasado, sin internet")
+    elif not ext and r.skill == "query-vault" and delegate.web_enabled():
         why_web = wants_web(text) or ("sigues hablando de algo actual" if session.last_web and
                                       session.follow_up(text) and not NO_WEB_RE.search(text) else "")
     elif not ext and planner.uses_web(r.skill) and delegate.web_enabled() and not NO_WEB_RE.search(text):
@@ -565,11 +623,16 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if why_web:
         from . import web
         with ui.thinking("Leyendo el enlace…" if why_web == "has pegado un enlace" else "Buscando en internet…"):
-            q0, a0 = session.turns[-1] if session.turns else ("", "")
-            if own := skills_mod.web_query(r.skill, text):  # a skill searches what it is about, alone
+            # a skill called by name searches what it is about; one Kibo picked (2026-12-07: buscar-actualidad-web
+            # searched its own description) searches what the owner asked, with the conversation
+            if force_skill and (own := skills_mod.web_query(r.skill, text)):
                 r.web = web.context(own)
+            elif said_yes and BARE_YES.match(text):  # 2026-12-09: «Si buscalo» searched «Buscalo» itself
+                asked = [t for t in session.turns if not BARE_YES.match(t[0])]
+                q, a = asked[-2] if len(asked) > 1 else ("", "")
+                r.web = web.context(asked[-1][0] if asked else text, q, True, a)
             else:
-                r.web = web.context(text, q0, session.follow_up(text), a0)
+                r.web = web.context(text, q0, said_yes or session.follow_up(text), a0)
         if r.web:
             r.reasons.append(f"internet ({why_web}): {len(r.web.urls)} resultados para «{r.web.query}»")
             if web.last_error:  # a pasted link that could not be read
@@ -580,14 +643,14 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             r.reasons.append(f"internet falló: {web.last_error}")
             r.no_web = f"la búsqueda falló ({web.last_error})"
     if ext:
-        out = ask_external(ext, text, session)
+        out = ask_external(ext, ask, session)
         if out is not None:
             return out
         forced = None
     if forced == "npu":
         with ui.Timer() as tn, ui.thinking("Pensando…"):
             try:
-                out = npu.answer_free(text, r.web.block if r.web else "",
+                out = npu.answer_free(ask, r.web.block if r.web else "",
                                      session.transcript(2000) if session.follow_up(text) else "")
             except Exception as exc:  # noqa: BLE001
                 out = None
@@ -618,7 +681,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         if follow:
             r.reasons.append("sigue la conversación")
         if (allow_npu and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
-                and not r.no_vault and not r.think and not r.web and not r.no_web and not follow):
+                and not r.no_vault and not r.think and not r.web and not r.no_web and not follow and not r.docs):
             with ui.thinking("Pensando…"):
                 npu_answer, _ = npu.answer_from_vault(text)
     if npu_answer:
@@ -642,13 +705,17 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             if loading:
                 server.ensure(choice.profile)
                 st.update(f"[dim]{busy_msg}[/]")
-            res = agent.run(text, r, choice, session)
+            if r.docs and r.web:
+                ask = text + session.docs + DOC_WEB_NOTE
+            res = agent.run(ask, r, choice, session)
         except Exception as exc:  # noqa: BLE001
             err = exc
     if res:
         warnings = []
         if re.search(r"\bapruebe\b|\bla apruebo\b|apruebo yo", res.answer, re.I):
             warnings.append("Recuerda: solo tú puedes aprobar propuestas.")
+        if CLAIM_RE.search(res.answer) and not res.changes:
+            warnings.append("Ojo: en este turno no he creado, guardado ni generado ningún archivo.")
         ui.answer(res.answer, choice.profile.name, t.seconds + t2.seconds, res.changes, warnings, trace,
                   bad=res.bad_links, urls=r.web.urls if r.web else None,
                   extra="🌐 internet" if r.web else "")
@@ -662,7 +729,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         agent.log(text, f"Local run failed on {choice.profile.name}: {err}", [], "failed")
     if not local_only and r.skill == "query-vault" and delegate.should_escalate(res.answer if res else None,
                                                                                 res is None):
-        return offer_delegation(text, "general", session)
+        return offer_delegation(ask, "general", session)
     return res.answer if res else None
 
 

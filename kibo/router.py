@@ -33,6 +33,11 @@ SKILLS = [  # (skill file, trigger words) — first match wins
                     "apunta que", "anota que", "toma nota"]),
 ]
 DEFAULT_SKILL = "query-vault"
+# «Quiero que me crees una skill que…» missed the list (2026-12-07) and the model answered «He creado la skill» with
+# nothing saved. Any «create» verb before «skill»; «un md para una skill» is a file, «¿crees que…?» an opinion.
+CREATE_SKILL_RE = re.compile(r"\b(?:cr[eé][aeé]\w*(?!\s+que)|h[aá]z(?:me)?|gener[ae]\w*|make|create|build|write)\b"
+                             r"[^.?!]{0,40}?\bskill\b", re.I)
+FILE_WORDS = re.compile(r"\b(md|markdown|archivo|fichero|documento|word|pdf|txt)\b", re.I)
 
 # Big code work → delegate to an external AI (needs the owner's yes in the terminal).
 DELEGATE_WORDS = ["refactoriza", "refactor", "escribe tests", "escribe los tests", "implementa",
@@ -206,12 +211,15 @@ class Route:
     think: bool = False              # the owner asked to think it through
     web: object = None               # web.WebContext with current pages, when the question needs them
     no_web: str = ""                 # why it needed the web and could not have it (off in Ajustes, search failed)
+    docs: bool = False               # about the document attached in the chat: answer from it, not the notes
 
 
 def route(request: str, force_skill: str | None = None) -> Route:
     text = fold(request)
     reasons: list[str] = []
     skill = force_skill or next((s for s, words in SKILLS if any(w in text for w in words)), DEFAULT_SKILL)
+    if skill == DEFAULT_SKILL and (m := CREATE_SKILL_RE.search(request)) and not FILE_WORDS.search(m.group(0)):
+        skill = "create-skill"
     dyn_weight = None
     if force_skill:  # «/nombre»: the owner picked the skill, no keyword search
         reasons.append(f"skill /{force_skill} elegida por ti")
