@@ -1015,10 +1015,20 @@ def test_yes_to_kibos_offer_searches_the_web(monkeypatch):
     s.remember("Que puntuacion tiene este libro", "El documento no incluye la puntuación. Si necesitas que busque la "
                "puntuación en internet, puedo hacerlo por ti.")
     chat.handle("Si buscalo", s, None)
-    assert searched == ["Si buscalo"] and given[-1][1]  # searched, the document still there
+    assert searched == ["Que puntuacion tiene este libro"] and given[-1][1]  # searched, the document still there
     s.remember("Si buscalo", "x")
     chat.handle("Buscalo en internet te estoy diciendo", s, None)
-    assert len(searched) == 2
+    assert searched[1] == "Que puntuacion tiene este libro"
+
+
+@pytest.mark.parametrize("text,ok", [
+    ("Si buscalo", True), ("Sí, búscalo", True), ("Búscalo", True), ("vale, búscalo en internet", True),
+    ("Buscalo en internet te estoy diciendo", True), ("sí por favor", True),
+    ("Sí, ¿y quién ganó?", False), ("búscame el precio del iPhone 16", False),
+    ("si, busca quién es el autor", False)])
+def test_bare_yes(text, ok):
+    from kibo.__main__ import BARE_YES
+    assert bool(BARE_YES.match(text)) is ok
 
 
 def test_what_a_document_never_has_is_searched(monkeypatch):

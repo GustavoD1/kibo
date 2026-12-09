@@ -551,6 +551,8 @@ DOC_WEB_NOTE = ("\n\n(El owner pregunta por el libro o el tema del documento adj
 OFFERED_WEB = re.compile(r"\b(busqu\w*|buscar\w*|busco)\b[^.?!]{0,50}\b(internet|la web|en l[ií]nea|online)\b", re.I)
 YES_SEARCH = re.compile(r"^\W*(s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|b[uú]sca\w*)\b(\W+\w+){0,5}\W*$",
                         re.I)
+_FILL = r"s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|pues|eso|b[uú]sca\w*|en internet|en la web|en google|te (lo )?estoy diciendo|te digo"
+BARE_YES = re.compile(rf"^\W*(({_FILL})\b\W*)+$", re.I)
 SEARCH_IT = re.compile(r"\b(b[uú]sca(lo|la|los|las|melo|mela)|search (for )?it|look it up)\b", re.I)
 # «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
 CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
@@ -625,6 +627,10 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             # searched its own description) searches what the owner asked, with the conversation
             if force_skill and (own := skills_mod.web_query(r.skill, text)):
                 r.web = web.context(own)
+            elif said_yes and BARE_YES.match(text):  # 2026-12-09: «Si buscalo» searched «Buscalo» itself
+                asked = [t for t in session.turns if not BARE_YES.match(t[0])]
+                q, a = asked[-2] if len(asked) > 1 else ("", "")
+                r.web = web.context(asked[-1][0] if asked else text, q, True, a)
             else:
                 r.web = web.context(text, q0, said_yes or session.follow_up(text), a0)
         if r.web:
