@@ -321,6 +321,18 @@ def info(msg: str) -> None:
     console.print(f"  [dim]{msg}[/]")
 
 
+_noted: set[str] = set()
+
+
+def note_once(note: str) -> None:
+    """2026-12-10: «solo 2.2 GB libres» came out on every question and every plan step. The same warning (ignoring
+    its numbers) is shown once per run; a different one shows."""
+    key = re.sub(r"\d+(\.\d+)?", "#", note)
+    if key not in _noted:
+        _noted.add(key)
+        info(note)
+
+
 def warn(msg: str) -> None:
     if _sink is not None:
         return _sink.warn(msg)

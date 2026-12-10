@@ -1052,3 +1052,35 @@ def test_a_web_skill_answers_without_logging_tools(monkeypatch):
                                                 {"name": "notas", "tools": ["read_note", "log_action"]}])
     assert planner.allowed("web-hoy", planner.tools_for("web-hoy")) == []
     assert planner.tools_for("notas") == ["read_note"]
+
+
+def test_last_offer_names_where_to_search():
+    """2026-12-10: «¿Busco en Goodreads o Amazon?» → «sí» searched the same thing again."""
+    from kibo.__main__ import last_offer
+    assert last_offer("No viene en el documento. ¿Busco en Goodreads o Amazon?") == "Busco en Goodreads o Amazon"
+    assert last_offer("Es de Harari.") == ""
+    assert last_offer("x " * 200 + "?") == ""
+
+
+def test_note_once_ignores_numbers(capsys):
+    from kibo import ui
+    ui._noted.clear()
+    ui.note_once("Aviso: solo 2.2 GB libres; el modelo diario puede ir lento.")
+    ui.note_once("Aviso: solo 2.1 GB libres; el modelo diario puede ir lento.")
+    ui.note_once("Otro aviso distinto.")
+    out = capsys.readouterr().out
+    assert out.count("GB libres") == 1 and "Otro aviso" in out
+
+
+def test_beyond_doc_majority_vote(monkeypatch):
+    from kibo import npu
+    monkeypatch.setattr(npu, "available", lambda: True)
+    for answers, want in ([["WEB", "DOC", "WEB"], True], [["DOC", "WEB", "DOC"], False], [["WEB", "WEB"], True]):
+        it = iter(answers)
+        monkeypatch.setattr(npu, "ask", lambda *a, **k: next(it))
+        assert npu.beyond_doc("¿qué puntuación tiene este libro?") is want
+
+
+def test_web_prompt_forbids_vague_figures():
+    from kibo import web
+    assert "sin fuente" in web.NO_MADE_UP and "[n]" in web.NO_MADE_UP

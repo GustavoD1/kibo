@@ -319,7 +319,9 @@ def plan_flow(goal: str, planner_name: str | None, session: agent.Session) -> st
     if not planner:
         from .router import Route
         choice = agent.choose_profile(Route("plan", "complex", False, []))
-        ui.info(f"Planifico con {choice.profile.label}." + (f" {choice.note}" if choice.note else ""))
+        ui.info(f"Planifico con {choice.profile.label}.")
+        if choice.note:
+            ui.note_once(choice.note)
     files, folder = _folder_files(goal, session)
     try:  # privacy gate + the vault excerpts that matter for this goal
         ctx = delegate.build_briefing(goal, files=files, folder=folder)
@@ -554,9 +556,22 @@ YES_SEARCH = re.compile(r"^\W*(s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|po
 _FILL = r"s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|pues|eso|b[uú]sca\w*|en internet|en la web|en google|te (lo )?estoy diciendo|te digo"
 BARE_YES = re.compile(rf"^\W*(({_FILL})\b\W*)+$", re.I)
 SEARCH_IT = re.compile(r"\b(b[uú]sca(lo|la|los|las|melo|mela)|search (for )?it|look it up)\b", re.I)
+# «genérame un .md de una skill» (2026-12-10): it invented its own format (and a «!sevilla» command)
+SKILL_WORD = re.compile(r"\bskills?\b", re.I)
+SKILL_FILE_NOTE = ("\n\n(Si es una skill de Kibo, el archivo empieza con este bloque y sigue con las instrucciones en "
+                   "texto claro, sin inventar comandos ni sintaxis: ---\nname: <kebab-case>\ndescription: \"<qué hace "
+                   "y cuándo usarla>\"\ntype: skill\nstatus: active\ntools: [\"read_note\", \"search\"]\n---\n"
+                   "\n# <Título>\n\n<instrucciones>. El comando es /<name>.)")
 # «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
 CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
                       r"descargado)|(ya )?puedes descargarl[oa])\b", re.I)
+
+
+def last_offer(answer: str) -> str:
+    """The question Kibo ended its last answer with («¿Busco en Goodreads o Amazon?»), if short enough to be one."""
+    qs = re.findall(r"[^.?!\n]*\?", answer or "")
+    offer = qs[-1].strip(" ¿?") if qs else ""
+    return offer if len(offer) <= 160 else ""
 
 
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
@@ -580,7 +595,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     from . import core
     if (docs and r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
             and core.wants_write(text, session.doc_folder)):  # «créame un Word» in the app's chat (2026-12-05)
-        return core.document_in_chat(ask, session, forced)
+        return core.document_in_chat(ask + (SKILL_FILE_NOTE if SKILL_WORD.search(text) else ""), session, forced)
     if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
         if ui.settings["details"]:
             ui.info(f"📁 Miro la carpeta: {session.folder.last_reason}")
@@ -630,7 +645,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             elif said_yes and BARE_YES.match(text):  # 2026-12-09: «Si buscalo» searched «Buscalo» itself
                 asked = [t for t in session.turns if not BARE_YES.match(t[0])]
                 q, a = asked[-2] if len(asked) > 1 else ("", "")
-                r.web = web.context(asked[-1][0] if asked else text, q, True, a)
+                topic = asked[-1][0] if asked else text
+                # 2026-12-10: «¿busco en Goodreads o Amazon?» → «sí»: the offer names where, or it repeats the search
+                r.web = web.context(f"{topic} {last_offer(a0)}".strip(), q, True, a)
             else:
                 r.web = web.context(text, q0, said_yes or session.follow_up(text), a0)
         if r.web:
@@ -693,7 +710,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         return npu_answer
     choice = agent.choose_profile(r, forced)
     if choice.note:
-        ui.info(choice.note)
+        ui.note_once(choice.note)
     loading = (server.current() or {}).get("profile") != choice.profile.name
     label = ui.MODEL_LABEL.get(choice.profile.name, choice.profile.name)
     trace = [f"skill: {r.skill} · {r.weight} · herramientas: {', '.join(r.tools) or 'ninguna (notas ya buscadas)'}",

@@ -1134,7 +1134,7 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
     else:
         profile, note = pick_profile()
     if note:
-        ui.info(note)
+        ui.note_once(note)
     label = ui.MODEL_LABEL.get(profile.name, profile.label)
     cur = server.current() or {}
     # the vision server may hold the same Qwen3.5 repo: a folder turn needs mlx_lm.server and its tools
