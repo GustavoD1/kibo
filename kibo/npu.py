@@ -86,11 +86,16 @@ def beyond_doc(question: str) -> bool:
     (2026-12-07). False when the Apple model is not available: the answer says it is not in the document."""
     if not available():
         return False
-    try:
-        out = ask(f"{question.strip()[:600]} ->", DOC_Q_INSTRUCTIONS, timeout=10).upper()
-    except Exception:  # noqa: BLE001
-        return False
-    return "WEB" in out and "DOC" not in out
+    votes = []
+    for _ in range(3):  # 2026-12-10: one call flipped between searching and offering to search; two of three decide
+        try:
+            out = ask(f"{question.strip()[:600]} ->", DOC_Q_INSTRUCTIONS, timeout=10).upper()
+        except Exception:  # noqa: BLE001
+            return False
+        votes.append("WEB" in out and "DOC" not in out)
+        if len(votes) == 2 and votes[0] == votes[1]:
+            break
+    return sum(votes) * 2 > len(votes)
 
 
 def needs_web(question: str) -> bool:

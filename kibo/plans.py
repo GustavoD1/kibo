@@ -151,9 +151,32 @@ CODE_RE = re.compile(r"\b(app|aplicaci[oó]n|c[oó]digo|script|programa\w*|softw
                      r"funci[oó]n|bug|tests?|backend|frontend|code|website)\b", re.I)
 
 
+ASKS_OWNER = re.compile(r"\b(recopil\w*|recab\w*|solicit\w*|pedir|pide|preguntar|pregunta|consultar|obtener)\b[^.]{0,50}"
+                        r"\b(al|del|el|los datos del|las respuestas del)\s+(due[ñn]o|owner|usuario|cliente)\b", re.I)
+
+
+def drop_asks(plan: PlanDraft, keep: int = 0) -> PlanDraft:
+    """2026-12-10: the local planner kept adding «recopilar datos del dueño» steps, which Kibo cannot do during a
+    plan. They go (never the last step, never code); later steps' dependencies are renumbered."""
+    n = len(plan.steps)
+    gone = {i for i, s in enumerate(plan.steps, 1) if i > keep and i < n and not s.touches_code
+            and ASKS_OWNER.search(s.title)}
+    if not gone:
+        return plan
+    new = {}
+    for i in range(1, n + 1):
+        if i not in gone:
+            new[i] = len(new) + 1
+    plan.steps = [s for i, s in enumerate(plan.steps, 1) if i not in gone]
+    for s in plan.steps:
+        s.depends_on = sorted({new[d] for d in s.depends_on if d in new})
+    return plan
+
+
 def normalize(plan: PlanDraft, keep: int = 0, external: bool = True) -> PlanDraft:
     """external=False (the owner named no AI): steps that are not code stay with Kibo. 2026-12-06: Qwen sent parts
     of a gym routine to Claude and ChatGPT, and each one stopped the plan to ask."""
+    plan = drop_asks(plan, keep)
     for i, s in enumerate(plan.steps, 1):
         if i <= keep:
             continue

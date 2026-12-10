@@ -161,7 +161,9 @@ def fetch(url: str, chars: int = PAGE_CHARS) -> str:
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'«»`|]+")
 NO_MADE_UP = (" Da solo enlaces que salgan tal cual aquí; si el que piden no está, dilo y no te lo inventes. Si piden "
-              "una imagen (escudo, logo, foto), da el enlace de su «Imagen principal de la página», no el de la página.")
+              "una imagen (escudo, logo, foto), da el enlace de su «Imagen principal de la página», no el de la página. Una "
+              "puntuación, cifra o fecha solo si sale tal cual en una fuente, con su número [n]; si no sale, di que no "
+              "la has encontrado. Nada de «unas 4 o 5 estrellas» ni rangos aproximados sin fuente.")
 
 
 def seen_text(messages) -> str:
