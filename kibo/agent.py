@@ -303,7 +303,7 @@ def log(request: str, action: str, tools: list[str], outcome: str = "ok", delega
         tokens_est: int = 0, proposal: str = "") -> None:
     from .delegate import private_chat
     if private_chat:  # the log goes to the nightly analyst, which may be an external AI
-        request, action = PRIVATE_LOG, "A turn in a chat with project notes"
+        request, action, proposal = PRIVATE_LOG, "A turn in a chat with project notes", ""
     args = [sys.executable, str(TOOLS_DIR / "log_action.py"), "add", "--request", request[:200],
             "--action", action[:300], "--outcome", outcome]
     if tools:

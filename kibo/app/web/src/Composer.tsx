@@ -171,7 +171,7 @@ export default function Composer({ children }: { children: ReactNode }) {
           <div className="tools">
           <button className="cbtn" disabled={blocked} onClick={() => files.current?.click()}>Adjuntar</button>
           <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <button className={`cbtn${recording ? " rec" : ""}`} aria-pressed={recording} disabled={blocked || (running && !recording)} onClick={mic}>{recording ? "Terminar de dictar" : "Dictar"}</button>
+          <button className={`cbtn${recording ? " rec" : ""}`} disabled={blocked || (running && !recording)} onClick={mic}>{recording ? "Terminar de dictar" : "Dictar"}</button>
           {recording && (
             <span className="meter" aria-hidden="true">
               {Array.from({ length: 12 }, (_, i) => lv[i - 12 + lv.length]).map((e, i) => (

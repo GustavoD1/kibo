@@ -9,9 +9,9 @@ import TeamView, { missing, teamSentence, type LocalModel, type Team } from "./T
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const project = (p: Partial<Project>): Project => ({ slug: "faro", title: "Faro", status: "active", updated: "2026-01-05", summary: "Web del faro", next: "Probar la lámpara", folder: null, private: true, ...p });
-const model = (m: Partial<LocalModel>): LocalModel => ({ key: "pequeno", label: "Qwen 9B", gb: 5.5, downloaded: true, fits: true, missing_gb: 0, loaded: false, note: "", desc: "El de diario", ...m });
+const model = (m: Partial<LocalModel>): LocalModel => ({ key: "pequeno", role: "diario", label: "Qwen 9B", gb: 5.5, downloaded: true, fits: true, missing_gb: 0, loaded: false, note: "", desc: "El de diario", ...m });
 const team = (t: Partial<Team> = {}): Team => ({
-  free_gb: 8, models: [model({}), model({ key: "bonsai", label: "Bonsai 27B", fits: false, missing_gb: 1.3 })], apple: { available: true },
+  free_gb: 8, models: [model({}), model({ key: "bonsai", role: "code", label: "Bonsai 27B", fits: false, missing_gb: 1.3 })], apple: { available: true },
   external: [{ key: "gemini", label: "Gemini", automatic: true, available: true, plan: "", calls_today: 2, tokens_today: 24100 }, { key: "chatgpt", label: "ChatGPT", automatic: false, available: true, plan: "", calls_today: 0, tokens_today: 0 }],
   worker: { key: "opencode", label: "OpenCode", available: false, reason: "No está instalado", model: null }, ...t,
 });
@@ -32,7 +32,7 @@ describe("Home", () => {
     server([project({}), project({ slug: "viejo", title: "Viejo", status: "done" })]);
     show(<Home />, { pendingProposals: 2 });
     expect(await screen.findByText("Probar la lámpara")).toBeTruthy();
-    expect(await screen.findByText(/Ahora pueden trabajar Qwen 9B, Apple Intelligence y Gemini\. Bonsai 27B necesita 1,3 GB más/)).toBeTruthy();
+    expect(await screen.findByText(/Ahora pueden trabajar Qwen 9B, Apple Intelligence y Gemini\. Le falta memoria a Bonsai 27B \(1,3\sGB\)\./)).toBeTruthy();
     expect(screen.queryByText("Viejo")).toBeNull();
     expect(screen.getByRole("button", { name: "Hay 2 propuestas esperando tu decisión" })).toBeTruthy();
   });
@@ -68,17 +68,36 @@ describe("Team", () => {
   it("writes the state in words and only offers who can answer", async () => {
     server([]);
     show(<TeamView />);
-    expect(await screen.findByText("Faltan 1,3 GB")).toBeTruthy();
+    expect(await screen.findByText(/^Faltan 1,3\sGB$/)).toBeTruthy();
     expect(screen.getByText("2 consultas hoy, 24,1k tokens")).toBeTruthy();
     expect(screen.getByText("No está instalado")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Preguntar a Qwen 9B" })).toBeTruthy();
     for (const n of ["Bonsai 27B", "OpenCode", "ChatGPT"]) expect(screen.queryByRole("button", { name: `Preguntar a ${n}` })).toBeNull();
+  });
+  it("picking one saves it, and stays here with the reason when it cannot", async () => {
+    server([]);
+    const dispatch = vi.fn();
+    show(<TeamView />, { settings: { model: "auto", speak: false, details: false, web: true } }, dispatch);
+    fireEvent.click(await screen.findByRole("button", { name: "Preguntar a Qwen 9B" }));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "mode", mode: "chat" }));
+    expect(calls).toContainEqual(["POST", "/api/settings", { model: "pequeno" }]);
+    dispatch.mockClear();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"detail":"No se puede"}', { status: 400 })));
+    fireEvent.click(screen.getByRole("button", { name: "Preguntar a Qwen 9B" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No se puede");
+    expect(dispatch).not.toHaveBeenCalledWith({ type: "mode", mode: "chat" });
+  });
+  it("does not promise OpenCode when its model does not fit", () => {
+    const t = team({ worker: { key: "opencode", label: "OpenCode", available: true, reason: "", model: "Bonsai 27B" } });
+    expect(teamSentence(t)).not.toContain("OpenCode");
+    expect(teamSentence({ ...t, models: [model({ label: "Bonsai 27B" })] })).toContain("OpenCode");
   });
   it("sentences for one and for none", () => {
     const none = team({ models: [], apple: { available: false }, external: [] });
     expect(teamSentence(none)).toBe("Ahora mismo no hay ninguna IA disponible.");
     expect(teamSentence({ ...none, models: [model({})] })).toBe("Ahora puede trabajar Qwen 9B.");
     expect(missing(model({ downloaded: false }))).toBe("Sin descargar");
+    expect(teamSentence({ ...none, models: [model({ fits: false, missing_gb: 2 })] })).toBe("Ahora puede trabajar Qwen 9B."); // slower, but it answers
   });
 });
 

@@ -778,8 +778,13 @@ def review(st: Staging) -> list[str]:
     still = []
     for ch in yes:  # the answer can take a while: never write over what changed meanwhile
         # shortcut: a folder to delete is not compared; hash its files if that ever bites
-        p = st.ws.resolve(ch.rel, literal=True)
-        if ch.folder is None and (p.read_bytes() if p.exists() else None) != ch.old:
+        try:
+            now = st.ws.resolve(ch.rel, literal=True).read_bytes() if ch.folder is None else ch.old
+        except FileNotFoundError:
+            now = None
+        except OSError:  # a folder now, or not readable
+            now = False
+        if now != ch.old:
             ui.warn(f"{ch.rel} ha cambiado desde que preparé la propuesta: no lo piso. Pídemelo otra vez.")
         else:
             still.append(ch)

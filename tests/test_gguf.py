@@ -80,6 +80,7 @@ def _agy_run(monkeypatch, stdout, rc=0, sandbox="/usr/bin/sandbox-exec"):
 
 
 def test_agy_json_after_a_warning_line(monkeypatch):
+    monkeypatch.setenv("MI_TOKEN", "secreto")
     out = ('warning: algo\n{"status":"SUCCESS","response":"Lisboa\\n","usage":{"output_tokens":43,'
            '"total_tokens":12232}}')
     go, seen = _agy_run(monkeypatch, out)
@@ -89,7 +90,17 @@ def test_agy_json_after_a_warning_line(monkeypatch):
     argv = seen["argv"]
     assert argv[:2] == ["/usr/bin/sandbox-exec", "-p"] and "(deny file-read*" in argv[2] and "--mode" not in argv
     assert argv[-2:] == ["--model", "rapido"] and "no crees planes" in argv[5]
-    assert seen["kw"]["stdin"] == -3  # DEVNULL
+    assert seen["kw"]["stdin"] == -3 and "MI_TOKEN" not in seen["kw"]["env"]  # DEVNULL
+    for rule in ("(deny file-write*)", "(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)", "/private/tmp"):
+        assert rule in argv[2]
+
+
+def test_photos_never_go_to_llama_server(monkeypatch, tmp_path):
+    f = tmp_path / "qwen3.5.gguf"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(server, "stop", lambda *a, **k: pytest.fail("stopped the loaded model"))
+    with pytest.raises(RuntimeError, match="fotos"):
+        server.ensure(gguf(f), vision=True)
 
 
 @pytest.mark.parametrize("stdout,rc", [('{"status":"SUCCESS","response":""}', 0), ('{"status":"ERROR"}', 0),

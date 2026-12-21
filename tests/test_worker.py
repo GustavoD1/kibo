@@ -121,6 +121,13 @@ def test_timeout_proposes_nothing(job):
     assert files(root) == before and not any(c[0] == "ask" for c in sink.calls)
 
 
+def test_a_bad_ending_is_said(job):
+    root, session, runner, _, sink = job
+    sink.ask = lambda *a, **k: "n"
+    worker.flow("arregla la suma", session, runner=lambda *a: runner(*a) or "OpenCode ha terminado con error 1")
+    assert "no ha terminado bien" in str(vars(sink))
+
+
 def test_no_ram(job, monkeypatch):
     _, session, runner, seen, sink = job
     monkeypatch.setattr(memory, "available_gb", lambda: 4.0)
@@ -138,6 +145,19 @@ def test_review_does_not_overwrite_a_change_made_after_proposing(tmp_path, rec_s
     rec_sink.reply = "t"
     assert edits.review(st) == []
     assert (tmp_path / "a.txt").read_text() == "tres\n" and (tmp_path / "b.txt").read_text() == "ya estaba\n"
+
+
+def test_review_when_the_file_became_a_folder(tmp_path, rec_sink):
+    (tmp_path / "a.txt").write_text("uno")
+    st = edits.Staging(core.Workspace(tmp_path.resolve()))
+    st.stage("a.txt", b"dos")
+
+    def ask(*a, **k):
+        (tmp_path / "a.txt").unlink()
+        (tmp_path / "a.txt").mkdir()
+        return "s"
+    rec_sink.ask = ask
+    assert edits.review(st) == [] and (tmp_path / "a.txt").is_dir()
 
 
 def test_handle_without_a_folder(monkeypatch, rec_sink):

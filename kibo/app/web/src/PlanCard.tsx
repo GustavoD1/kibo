@@ -16,9 +16,10 @@ export default function PlanCard({ plan }: { plan: Plan }) {
         {plan.steps.map((s, i) => {
           const note = [s.who.startsWith("Kibo") ? "" : s.who, NOTE[s.status]].filter(Boolean).join(", ");
           const row = <>
-            <span className="pi">{SIGN[s.status] ?? i + 1}</span>
+            <span className="pi" aria-hidden="true">{SIGN[s.status] ?? i + 1}</span>
             <span className="st">{s.title}</span>
             {note && <span className="ps">{note}</span>}
+            {s.status === "done" && <span className="sr">hecho</span>}
           </>;
           return (
             <li key={i} className={s.status} aria-current={s.status === "running" ? "step" : undefined}>

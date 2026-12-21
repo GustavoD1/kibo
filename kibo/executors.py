@@ -14,6 +14,7 @@ Every executor runs in an empty temporary folder: it never sees the vault, only 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -179,12 +180,14 @@ def agy_profile(tmp: str) -> str:
     sub = lambda *paths: " ".join(f"(subpath {sb_path(p)})" for p in paths)  # noqa: E731
     return "\n".join([
         "(version 1)", "(allow default)",
-        f"(deny file-read* {sub(home, '/Volumes', '/Users/Shared')})",
+        f"(deny file-read* {sub(home, '/Volumes', '/Users/Shared', '/private/tmp', '/private/var/folders')})",
         f"(allow file-read* {sub(home / '.gemini', home / '.local/bin', home / 'Library/Keychains')} "
         f"(literal {sb_path(home)}) {sub(tmp)})",
         "(allow file-read-metadata)",
-        f"(deny file-write* {sub(home)})",
-        f"(allow file-write* {sub(home / '.gemini')})",
+        "(deny file-write*)",
+        f'(allow file-write* {sub(home / ".gemini", tmp)} (subpath "/dev"))',
+        "(deny signal)", "(allow signal (target same-sandbox))",
+        "(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)",
         '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))'])
 
 
@@ -194,8 +197,11 @@ def _agy(ex: Executor, binary: str, prompt: str, timeout: int, system: str, tmp:
         raise RuntimeError(f"{ex.label} solo se ejecuta encerrado y aquí no hay sandbox-exec (macOS): no lo envío")
     argv = [sandbox, "-p", agy_profile(tmp), binary, "-p", f"{system} {AGY_NOTE}\n\n{prompt}", "--no-server",
             "--disable-slash-commands", "--output-format", "json", *(["--model", ex.model] if ex.model else [])]
+    # a clean environment: nothing of the owner's shell (keys, tokens) goes in
+    env = {k: v for k, v in os.environ.items() if k in ("HOME", "USER", "LOGNAME", "PATH", "LANG", "SHELL")} | {"TMPDIR": tmp}
     t0 = time.time()
-    proc = subprocess.run(argv, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(argv, cwd=tmp, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=timeout)
     data: dict = {}
     for m in re.finditer(r"\{", proc.stdout):  # a «warning: …» line may come first
         try:
