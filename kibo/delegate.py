@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from . import executors, lang
@@ -30,6 +31,29 @@ BRIEFINGS_DIR = STATE_DIR / "briefings"
 # Signals in a local answer that mean "escalate": the model admits it cannot do it well.
 UNSURE_RE = re.compile(r"no (estoy seguro|puedo hacerlo|tengo suficiente|s[eé] c[oó]mo)|fuera de mi alcance|"
                        r"demasiado complej|no dispongo de", re.I)
+
+
+# A chat that holds notes of the owner's projects: nothing of it leaves this Mac. This flag is the one lock every
+# way out checks; whoever runs a turn sets it from session.private.
+private_chat = False
+PRIVATE = ("este chat lleva notas de tus proyectos, que no salen de este Mac; para preguntar fuera, abre un chat "
+           "nuevo")
+NO_WEB = "En este chat no busco en internet: lleva notas de tus proyectos."
+
+
+@contextmanager
+def private(on: bool):
+    global private_chat
+    before, private_chat = private_chat, private_chat or on
+    try:
+        yield
+    finally:
+        private_chat = before
+
+
+def _gate() -> None:
+    if private_chat:
+        raise GuardError(PRIVATE)
 
 
 @dataclass
@@ -91,6 +115,7 @@ ANALYSIS_CHARS = 6_000  # Kibo's own analysis, when the owner asked for it first
 def build_briefing(request: str, kind: str = "general", history: str = "", files: str = "",
                    folder: str = "", analysis: str = "") -> Brief:
     """Compressed briefing (sistema/briefing-template.md) with trimmed local excerpts, privacy-checked."""
+    _gate()
     index.build()
     from .agent import KNOWLEDGE
     hits = [h for h in index.query(request, limit=MAX_EXCERPTS + 6) if h["score"] > 0.42
@@ -129,12 +154,13 @@ def build_briefing(request: str, kind: str = "general", history: str = "", files
 
 def web_enabled() -> bool:
     from .config import WEB_ANSWERS
-    return bool(WEB_ANSWERS)
+    return bool(WEB_ANSWERS) and not private_chat
 
 
 def call(prompt: str, executor: "executors.Executor | None" = None, max_turns: int = 1, timeout: int = 900,
          web: bool = False, system: str | None = None) -> tuple[str, "executors.Usage"]:
     """Send a prompt to an automatic executor (default: the configured one)."""
+    _gate()
     ex = executor or executors.default()
     if ex is None:
         raise RuntimeError("no hay ninguna IA externa automática configurada e instalada (kibo.toml, [executors])")
@@ -157,6 +183,7 @@ def executor_today(name: str) -> tuple[int, int]:
 
 def write_manual(brief: Brief, executor: str = "manual") -> str:
     """Manual executor (no CLI): save the briefing for the owner to paste; the answer goes to raw/inbox."""
+    _gate()
     BRIEFINGS_DIR.mkdir(parents=True, exist_ok=True)
     path = BRIEFINGS_DIR / f"{today_str()}-{executor}-{slugify(brief.text.splitlines()[0][6:], 40)}.md"
     path.write_text(brief.text + "\n", encoding="utf-8")

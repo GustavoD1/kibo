@@ -209,6 +209,7 @@ class Runner:
         made = [n for n in made if (chats.ROOT / "files" / chat.id / n).is_file()]  # a document made in the chat
         chat.messages.append({"role": "kibo", "text": reply, "files": made, "meta": meta})
         chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
+        chat.private = self._sessions[chat.id][0].private
         chats.save(chat)
         return reply if answers else ""
 
@@ -267,7 +268,8 @@ class Runner:
         files_dir = chats.ROOT / "files" / chat.id if chat.mode == "chat" else None
         m = chat.messages
         log = [(a["text"], b["text"]) for a, b in zip(m, m[1:]) if a.get("role") == "user" and b.get("role") == "kibo"]
-        session = agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log, files_dir=files_dir)
+        session = agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log, files_dir=files_dir,
+                                private=chat.private)
         # reopened after a restart: the chat's last document is still there for «el word de arriba»
         prior = m[:-1] if m and m[-1].get("role") == "user" else m  # not this turn's own message: _turn reads it
         last = next((x["files"] for x in reversed(prior) if x.get("role") == "user" and x.get("files")), [])

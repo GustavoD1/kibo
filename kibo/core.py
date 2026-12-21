@@ -1082,7 +1082,11 @@ def web_for_document(text: str, folder) -> tuple[str, list[str] | None]:
     """A document about something current is written from today's web pages, not from what the model remembers
     (2026-12-05: «el Gobierno actual, liderado por el PSOE»). ("", None) when it is not one or the web is off."""
     from . import delegate, npu, router, ui, web
-    if not wants_write(text, folder) or not delegate.web_enabled():
+    if not wants_write(text, folder):
+        return "", None
+    if delegate.private_chat and router.wants_web(text):
+        ui.info(delegate.NO_WEB)
+    if not delegate.web_enabled():
         return "", None
     if router.KIBO_RE.search(text) and not router.LINK_RE.search(text):
         return "", None  # Kibo is this app: its notes say what it is, the web knows other Kibos

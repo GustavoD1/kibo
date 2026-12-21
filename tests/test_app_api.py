@@ -68,7 +68,7 @@ def test_status_reports_running_turn(client, fake):
 
 def test_models(client):
     m = client.get("/api/models", headers=H).json()
-    assert m[0] == {"key": "auto", "label": "Auto"}
+    assert m[0] == {"key": "auto", "label": "Auto", "folder_only": False}
     assert {x["key"] for x in m} == set(api.ui.MODELS)
 
 
@@ -192,12 +192,19 @@ def test_docs_are_off(client):
 
 def test_feedback_reports_outcome(client, monkeypatch):
     from kibo import __main__ as main
-    r = client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "mal", "text": " "})
+    from kibo.app import chats
+    chat = chats.new("chat")
+    chats.save(chat)
+    url = f"/api/chats/{chat.id}/feedback"
+    r = client.post(url, headers=H, json={"sentiment": "mal", "text": " "})
     assert r.status_code == 400 and r.json()["detail"] == "Dime qué cambiar"
-    assert client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "bien"}).status_code == 400
+    assert client.post(url, headers=H, json={"sentiment": "bien"}).status_code == 400
     monkeypatch.setattr(main, "VAULT", Path("/nonexistent"))  # no action log today: nothing to attach it to
-    r = client.post("/api/chats/x/feedback", headers=H, json={"sentiment": "mal", "text": "más corto"})
+    r = client.post(url, headers=H, json={"sentiment": "mal", "text": "más corto"})
     assert r.json() == {"ok": False, "message": "No hay ninguna respuesta de hoy a la que asociar el comentario."}
+    chat.private = True  # project notes: its corrections would reach the nightly analyst
+    chats.save(chat)
+    assert "no guardo comentarios" in client.post(url, headers=H, json={"sentiment": "mal", "text": "más corto"}).json()["message"]
 
 
 @pytest.mark.parametrize("busy", [True, False])

@@ -112,18 +112,27 @@ _ANY_VERB = (r"(?:p[ií]d(?:e|a|as|an|o|ir|iendo)|ped(?:ir|irle|irselo)|preg[uú
 _VERB = (r"(?:p[ií]de|preg[uú]nta|dile|d[ií]|m[aá]nda|p[aá]sa|del[eé]ga|env[ií]a|encarga|encomi[eé]nda)"
          r"(?:le|selo|sela)?")
 _TAIL = r"[\s,:]*(?:esto\s*[:,]?\s*)?(?:que\s+|para\s+que\s+|para\s+|y\s+)?"
-EXPLICIT = [
-    # "pídele a ChatGPT que …" / "pásale esto a Claude: …"
-    re.compile(rf"^\s*(?:kibo[,:]?\s+)?{_VERB}\s+(?:al?\s+)?{_EX}{_TAIL}", re.I),
-    # "pídele un workflow a ChatGPT sobre …": the task sits between the verb and the name
-    re.compile(rf"^\s*(?:kibo[,:]?\s+)?{_VERB}\s+(?P<mid>.{{1,120}}?)\s+al?\s+{_EX}{_TAIL}", re.I),
-    # "usa Claude para …"
-    re.compile(rf"^\s*(?:kibo[,:]?\s+)?(?:usa|utiliza|tira de|con)\s+(?:a\s+)?{_EX}{_TAIL}", re.I),
-]
-EXPLICIT_ANY = re.compile(
-    rf"(?:\b(?:se\s+lo\s+|se\s+la\s+|le\s+|me\s+lo\s+)?{_ANY_VERB}\s+(?:.{{0,120}}?\s+)?al?"
-    rf"|\b(?:que|para\s+que)\s+(?:lo|la|me\s+lo|te\s+lo)?\s*(?:haga|resuelva|responda|conteste|revise|mire|"
-    rf"escriba|programe|genere|solucione)|\bcon|\busando|\bv[ií]a)\s+{_EX}", re.I)
+
+
+def explicit_patterns(names: str) -> tuple[list[re.Pattern], re.Pattern]:
+    """The ways of saying «ask X to…» for these names: (at the start, anywhere)."""
+    ex = rf"(?P<ex>{names})\b"
+    at_start = [
+        # "pídele a ChatGPT que …" / "pásale esto a Claude: …"
+        re.compile(rf"^\s*(?:kibo[,:]?\s+)?{_VERB}\s+(?:al?\s+)?{ex}{_TAIL}", re.I),
+        # "pídele un workflow a ChatGPT sobre …": the task sits between the verb and the name
+        re.compile(rf"^\s*(?:kibo[,:]?\s+)?{_VERB}\s+(?P<mid>.{{1,120}}?)\s+al?\s+{ex}{_TAIL}", re.I),
+        # "usa Claude para …"
+        re.compile(rf"^\s*(?:kibo[,:]?\s+)?(?:usa|utiliza|tira de|con)\s+(?:a\s+)?{ex}{_TAIL}", re.I),
+    ]
+    anywhere = re.compile(
+        rf"(?:\b(?:se\s+lo\s+|se\s+la\s+|le\s+|me\s+lo\s+)?{_ANY_VERB}\s+(?:.{{0,120}}?\s+)?al?"
+        rf"|\b(?:que|para\s+que)\s+(?:lo|la|me\s+lo|te\s+lo)?\s*(?:haga|resuelva|responda|conteste|revise|mire|"
+        rf"escriba|programe|genere|solucione)|\bcon|\busando|\bv[ií]a)\s+{ex}", re.I)
+    return at_start, anywhere
+
+
+EXPLICIT, EXPLICIT_ANY = explicit_patterns(_executor_names())
 VERB_FORMS = ["mandes", "mandas", "manda", "mandale", "mandaselo", "pidas", "pidele", "pide", "pideselo", "envies",
               "envia", "enviale", "enviaselo", "pases", "pasale", "pasaselo", "preguntale", "preguntes", "delegalo",
               "consultale", "claude", "chatgpt", "gemini", "codex"]
