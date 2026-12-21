@@ -2,15 +2,17 @@ import { useEffect } from "react";
 import CoreView from "./CoreView";
 import Composer from "./Composer";
 import Sidebar from "./Sidebar";
+import ProjectsView from "./projects";
 import ProposalsView from "./ProposalsView";
 import SettingsView from "./SettingsView";
 import SkillsView from "./SkillsView";
 import { KiboProvider, useKibo, type View } from "./store";
+import TeamView from "./TeamView";
 import TopBar from "./TopBar";
 import UpdateBanner from "./UpdateBanner";
 import "./layout.css";
 
-const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { skills: SkillsView, proposals: ProposalsView, settings: SettingsView };
+const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { projects: ProjectsView, team: TeamView, skills: SkillsView, proposals: ProposalsView, settings: SettingsView };
 
 function Main() {
   const View = VIEWS[useKibo().state.view];

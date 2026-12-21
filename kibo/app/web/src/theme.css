@@ -1,26 +1,53 @@
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #232836; --side: #1c202b; --surface: #2b3140; --bubble: #3b4252;
-  --line: #2c3241; --line2: #3a4153;
-  --txt: #e7e9ef; --soft: #c9cdd8; --dim: #8f98ac;
-  --jade: #4fd1a5; --jade-ink: #2f6b58; --on-jade: #10201a; --red: #e5484d; --red-text: #ff8a8f;
-}
+/* «Hanten»: values and rules in docs/design-system.md; theme.contrast.test.ts checks every pair. */
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f6f2; --side: #e7ebe4; --surface: #ffffff; --bubble: #ffffff;
-  --line: #d6ddd2; --line2: #cfd6cb;
-  --txt: #1f2430; --soft: #2e3442; --dim: #5f6775;
-  --jade: #17795a; --jade-ink: #9cc9b6; --on-jade: #ffffff; --red: #c8373c; --red-text: #c8373c;
+  --bg: #edf3f6; --sheet: #fafcfd; --patch: #dce7ed;
+  --txt: #13212b; --soft: #334855; --dim: #4b5e6b;
+  --line: #c2d0d8; --edge: #6f8492;
+  --cloth: #143f58; --cloth2: #1f5371; --cloth-txt: #edf3f6; --cloth-dim: #a8c4d2; --cloth-band: #ff8068;
+  --band: #c0301c; --on-band: #ffffff;
+  --link: #0a6078;
+  --go: #143f58; --on-go: #ffffff;
 }
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #122631; --sheet: #1a3341; --patch: #203d4c;
+  --txt: #e4edf1; --soft: #c3d2da; --dim: #9db3c0;
+  --line: #2e4c5c; --edge: #718b9a;
+  --cloth: #17455f; --cloth2: #225a78; --cloth-txt: #edf3f6; --cloth-dim: #b9d1dd; --cloth-band: #ff8068;
+  --band: #f2654b; --on-band: #0d1a23;
+  --link: #6cc4da;
+  --go: #e4edf1; --on-go: #13212b;
+}
+:root { --sign: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif; }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body {
-  background: var(--bg); color: var(--txt);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+body { background: var(--bg); color: var(--txt); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+button, input, textarea, select { font: inherit; color: inherit; border-radius: 0; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+.icon { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: butt; stroke-linejoin: miter; flex: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+a { color: var(--link); text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+/* The one button: edge and sheet. «go» is the main action, «danger» says it with its word and a heavier edge. */
+.b, .dlg button, .lib button, .opts button, .fb button, .banner button {
+  border: 1px solid var(--edge); background: var(--sheet); color: var(--txt); padding: 5px 13px;
 }
-.icon { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+.b:hover:not(:disabled), .dlg button:hover:not(:disabled), .lib button:hover:not(:disabled), .opts button:hover:not(:disabled),
+.fb button:hover:not(:disabled), .banner button:hover:not(:disabled) { background: var(--patch); }
+.b.go, .dlg button.go, .lib button.go, .opts button.on, .banner button.go { background: var(--go); border-color: var(--go); color: var(--on-go); }
+.b.go:hover:not(:disabled), .dlg button.go:hover:not(:disabled), .lib button.go:hover:not(:disabled), .opts button.on:hover:not(:disabled), .banner button.go:hover:not(:disabled) { background: var(--link); border-color: var(--link); color: var(--bg); }
+.lib button.danger, .dlg button.danger { border-width: 2px; border-color: var(--txt); padding: 4px 12px; font-weight: 600; }
+.lnk, .lib button.lnk, .dlg button.lnk { border: 0; background: none; padding: 0; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.lib button.lnk:hover:not(:disabled), .dlg button.lnk:hover:not(:disabled) { background: none; color: var(--txt); }
+
+/* Errors: a bar of ink and words, never the band's red. */
+.err { color: var(--txt); font-size: 14px; border-left: 4px solid var(--txt); padding-left: 10px; margin: 0; }
+.dim, .hint { color: var(--dim); font-size: 12.5px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

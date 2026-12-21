@@ -1,13 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Logo B (same drawing as the sidebar's), in macOS icon proportions: 824 px tile, 100 px margin. -->
-  <g transform="translate(100 100) scale(6.4375)">
-    <rect width="128" height="128" rx="28" fill="#1c202b"/>
-    <circle cx="62" cy="66" r="40" fill="#3b4252"/>
-    <rect x="24" y="44" width="78" height="11" rx="4" fill="#e5484d"/>
-    <rect x="32" y="60" width="60" height="19" rx="9.5" fill="#e8c39e"/>
-    <rect x="43" y="66" width="14" height="5" rx="2.5" fill="#1f2430"/>
-    <rect x="67" y="66" width="14" height="5" rx="2.5" fill="#1f2430"/>
-    <path d="M106 48 q12 -4 17 6" stroke="#e5484d" stroke-width="7" fill="none" stroke-linecap="round"/>
-    <path d="M105 53 q9 6 9 19" stroke="#e5484d" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <!-- The tile is the ninja's head: hood to the edges, the band tied right across. macOS proportions: 824 px tile, 100 px margin. -->
+  <clipPath id="t"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  <g clip-path="url(#t)">
+    <rect x="100" y="100" width="824" height="824" fill="#143f58"/>
+    <rect x="100" y="318" width="824" height="142" fill="#d2402a"/>
+    <rect x="176" y="522" width="672" height="214" rx="107" fill="#edf3f6"/>
+    <rect x="290" y="594" width="164" height="70" rx="35" fill="#143f58"/>
+    <rect x="570" y="594" width="164" height="70" rx="35" fill="#143f58"/>
   </g>
 </svg>

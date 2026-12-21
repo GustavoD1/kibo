@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
 import DiffCard from "./DiffCard";
 import Md from "./Markdown";
-import { Icon } from "./icons";
 import Message from "./Message";
 import PlanCard from "./PlanCard";
 import QuestionCard from "./QuestionCard";
@@ -52,9 +50,6 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
           default: return null;
         }
       })}
-      {running && <button className="stopbtn" onClick={() => api("/api/stop", { method: "POST" }).catch(() => {})}>
-        <Icon name="stop" size={14} /> Parar
-      </button>}
     </div>
   );
 }

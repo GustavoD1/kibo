@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import Md from "./Markdown";
 import { api, apiBlob, ApiError } from "./api";
-import { Icon } from "./icons";
+import { Emblem } from "./Mark";
 import PlanCard from "./PlanCard";
 
 export type Msg = { role: string; text: string; files?: string[]; meta?: Record<string, any> };
@@ -24,7 +24,7 @@ function Attachment({ chatId, name }: { chatId: string; name: string }) {
     return () => { dead = true; if (url) URL.revokeObjectURL(url); };
   }, [chatId, name, photo]);
   if (photo && src) return <img className="thumb" src={src} alt={name} />;
-  return <span className="fchip"><Icon name={photo ? "photo" : "note"} />{name}</span>;
+  return <span className="fchip">{name}</span>;
 }
 
 /** A document Kibo made in this chat: «Descargar» asks where (the Mac's «Guardar como») and shows it in Finder. */
@@ -35,7 +35,7 @@ function Made({ chatId, name }: { chatId: string; name: string }) {
     .catch((e) => setMsg(e instanceof ApiError ? e.detail : "No se pudo descargar"));
   return (
     <span className="fchip made">
-      <Icon name="note" />{name}
+      {name}
       <button onClick={get}>Descargar</button>
       {msg && <span className="dim" role="status">{msg}</span>}
     </span>
@@ -74,7 +74,7 @@ function ReadAloud({ chatId, index }: { chatId: string; index: number }) {
   const read = () => { setErr(""); api(`/api/chats/${chatId}/speak`, { method: "POST", body: JSON.stringify({ index }) })
     .catch((e) => setErr(e instanceof ApiError ? e.detail : "No se pudo leer")); };
   return <>
-    <button aria-label="Leer en voz alta" title="Leer en voz alta (otra vez: parar)" onClick={read}><Icon name="sound" /></button>
+    <button title="Púlsalo otra vez para parar" onClick={read}>Leer en voz alta</button>
     {err && <span className="err" role="alert">{err}</span>}
   </>;
 }
@@ -84,7 +84,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   if (msg.role === "user") {
     return (
       <div className="msg user">
-        <div className="bubble">{msg.text}</div>
+        <div className="said">{msg.text}</div>
         {!!msg.files?.length && <div className="files">{msg.files.map((f) => <Attachment key={f} chatId={chatId} name={f} />)}</div>}
       </div>
     );
@@ -93,15 +93,20 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   const sources: string[] = m.sources ?? [];
   const links = [...new Set<string>([...(m.urls ?? []), ...sources.filter(isUrl)])];
   const notes = sources.filter((s) => !isUrl(s));
-  const meta = [m.model_label, typeof m.seconds === "number" ? `${m.seconds.toFixed(1).replace(".", ",")} s` : ""].filter(Boolean).join(" · ");
+  const who = String(m.model_label || "Kibo").split(" · ")[0];
   const photo = typeof m.extra === "string" && /foto/i.test(m.extra);
   return (
     <div className="msg kibo">
+      <Emblem who={who} />
+      <div className="who">
+        <b>{who}</b>
+        {m.seconds > 0 && <span className="dim">{m.seconds.toFixed(1).replace(".", ",")} s{photo && ", con foto"}</span>}
+      </div>
       {m.plan && <PlanCard plan={m.plan} />}
       <div className="md"><Md text={msg.text} /></div>
       {(notes.length > 0 || links.length > 0) && (
         <div className="srcs">
-          {notes.map((s) => <span key={s} className="nchip"><Icon name="note" />{base(s)}</span>)}
+          {notes.map((s) => <span key={s}>{base(s)}</span>)}
           {links.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer">{host(u)}</a>)}
         </div>
       )}
@@ -111,14 +116,12 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
         <div key={i} className={`after${l.type === "ok" ? "" : " err"}`}>{l.text}</div>
       ))}
       <div className="metaline">
-        {meta && <span>{meta}</span>}
-        {photo && <span className="pm"><Icon name="photo" label="Con foto" size={14} /></span>}
-        {index > 0 && <>
-          <button aria-label="Me gusta" aria-pressed={fb === "bien"} onClick={() => setFb(fb === "bien" ? null : "bien")}><Icon name="good" /></button>
-          <button aria-label="No me gusta" aria-pressed={fb === "mal"} onClick={() => setFb(fb === "mal" ? null : "mal")}><Icon name="bad" /></button>
-        </>}
+        <button onClick={() => navigator.clipboard.writeText(msg.text)}>Copiar</button>
         {index >= 0 && <ReadAloud chatId={chatId} index={index} />}
-        <button aria-label="Copiar" onClick={() => navigator.clipboard.writeText(msg.text)}><Icon name="copy" /> Copiar</button>
+        {index > 0 && <>
+          <button aria-pressed={fb === "bien"} onClick={() => setFb(fb === "bien" ? null : "bien")}>Me gusta</button>
+          <button aria-pressed={fb === "mal"} onClick={() => setFb(fb === "mal" ? null : "mal")}>No me gusta</button>
+        </>}
       </div>
       {fb && <Feedback key={fb} chatId={chatId} index={index} sentiment={fb} onDone={() => setFb(null)} />}
     </div>

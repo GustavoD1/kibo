@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
 import { api } from "./api";
-import { Icon } from "./icons";
 
 const KIND: Record<string, [string, string]> = { "+": ["created", "nuevo"], "~": ["changed", "modificado"], "-": ["deleted", "borrado"] };
 
@@ -22,7 +21,7 @@ export default function FileTree({ chat, changes, refresh }: { chat: string; cha
   const dirs: string[] = [];
   return (
     <aside className="ftree" aria-label="Archivos de la carpeta">
-      <h3><Icon name="folder" size={14} /> Archivos</h3>
+      <h3>Archivos</h3>
       {error && <p className="err" role="alert">{error}</p>}
       <ul>
         {all.map((p) => {
