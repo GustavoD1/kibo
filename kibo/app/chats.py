@@ -31,6 +31,7 @@ class Chat:
     messages: list[dict] = field(default_factory=list)
     turns: list[list[str]] = field(default_factory=list)
     archived: bool = False
+    private: bool = False  # holds project notes (agent.Session.private)
 
 
 def _check_mode(mode: str) -> None:

@@ -90,6 +90,11 @@ def stays_on_photo(text: str, session: agent.Session) -> bool:
 
 
 def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
+    with delegate.private(session.private):
+        return _answer(text, images, session)
+
+
+def _answer(text: str, images: list[Path], session: agent.Session) -> str | None:
     """One turn about photos: no tools, no file changes; chat history plus notes and web as text."""
     from pydantic_ai import BinaryContent
     t0 = time.time()
@@ -103,6 +108,8 @@ def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
     trace = ["foto · sin herramientas"]
     ctx = None
     why = router.wants_web(text) if delegate.web_enabled() else ""
+    if delegate.private_chat and router.wants_web(text):
+        ui.info(delegate.NO_WEB)
     if why:
         with ui.thinking("Buscando en internet…"):
             q0, a0 = session.turns[-1] if session.turns else ("", "")

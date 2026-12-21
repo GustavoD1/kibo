@@ -86,7 +86,7 @@ def ingest_pending(report: dict) -> None:
             report["deferred"].append(src)
             continue
         try:
-            res = agent.run(f"Ingiere {src}", r, choice, agent.Session())
+            res = agent.run(f"Ingiere {src}", r, choice, agent.Session(chat=False))
             report["ingested"].append({"source": src, "profile": choice.profile.name, "changes": res.changes})
             agent.log(f"[consolidación] Ingiere {src}", f"Ingested {src} ({choice.profile.name})", res.tools)
         except Exception as exc:  # noqa: BLE001 - one bad source must not stop the night

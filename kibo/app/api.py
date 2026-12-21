@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.metadata
 import json
+import math
 import re
 import secrets
 import shutil
@@ -21,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import config, core, memory, npu, skills, ui
+from .. import config, core, delegate, executors, memory, npu, projects, skills, ui, worker
 from .. import version as kibo_version
 from .. import server as model_server
 from ..planner import TOOL_DESC
@@ -197,7 +198,36 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.get("/models")
     def models():
-        return [{"key": k, "label": v[0]} for k, v in ui.MODELS.items()]
+        return [{"key": k, "label": v[0], "folder_only": k == "opencode"} for k, v in ui.MODELS.items()]
+
+    @api.get("/team")
+    def team():
+        cur = model_server.current() or {}
+        free = memory.available_gb()
+        usable = free + (cur.get("est_gb") or 0.0)  # the loaded model is freed on a switch
+        models = []
+        for p in config.PROFILES.values():
+            missing = max(0.0, p.est_gb + config.SAFETY_GB - usable)
+            models.append({"key": p.alias, "role": p.name, "label": p.label, "gb": p.est_gb, "engine": p.engine,
+                           "downloaded": model_server.downloaded(p.model), "fits": missing == 0,
+                           "missing_gb": math.ceil(missing * 10) / 10, "loaded": cur.get("model") == p.model, "note": p.note,
+                           "desc": ui.ROLE_DESC.get(p.name, p.description)})
+        external = []
+        for e in executors.EXECUTORS.values():
+            calls, tokens = delegate.executor_today(e.name)
+            external.append({"key": e.name, "label": e.label, "automatic": e.automatic, "available": e.available(),
+                             "plan": e.plan, "calls_today": calls, "tokens_today": tokens})
+        ok, reason = worker.available()
+        code = config.PROFILES.get("code")
+        return {"free_gb": round(free, 1), "models": models, "apple": {"available": npu.available()},
+                "external": external, "worker": {"key": "opencode", "label": "OpenCode", "available": ok,
+                                                 "reason": reason, "model": code.label if code else None}}
+
+    @api.get("/projects")
+    def project_list():
+        return [{"slug": p.slug, "title": p.title, "status": p.status, "updated": p.updated, "summary": p.summary,
+                 "next": p.next, "folder": str(p.folder) if p.folder and p.folder.is_dir() else None,
+                 "private": p.private} for p in projects.load()]
 
     @api.get("/commands")
     def commands(folder: int = 0):
@@ -298,13 +328,13 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         positive = b.sentiment in ("bien", "positive")
         if not b.text.strip():  # feedback() records nothing without text
             raise ValueError("Dime qué te ha gustado" if positive else "Dime qué cambiar")
-        request = None
+        request, chat = None, chats.load(chat_id)
         if b.index is not None:
-            msgs = chats.load(chat_id).messages
+            msgs = chat.messages
             if not (0 < b.index < len(msgs) and msgs[b.index]["role"] == "kibo" and msgs[b.index - 1]["role"] == "user"):
                 raise ValueError("Ese mensaje no es una respuesta de Kibo")
             request = msgs[b.index - 1]["text"]
-        ok, msg = record_feedback(b.text, "positive" if positive else "negative", request)
+        ok, msg = record_feedback(b.text, "positive" if positive else "negative", request, chat.private)
         return {"ok": ok, "message": msg}
 
     @api.post("/chats/{chat_id}/speak")

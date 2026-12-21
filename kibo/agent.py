@@ -40,14 +40,16 @@ def choose_profile(route: Route, forced: str | None = None) -> Choice:
     prof = PROFILES[wanted]
     daily = PROFILES[DEFAULT_PROFILE]
     if wanted != DEFAULT_PROFILE and not server.downloaded(prof.model):
-        return Choice(daily, usable, f"{prof.label} no está descargado: uso {daily.label}. "
-                                     "Descárgalo con «kibo setup --descargar».")
+        why = (f"no encuentro el archivo {prof.model} de {prof.label}: uso {daily.label}." if prof.engine == "gguf"
+               else f"{prof.label} no está descargado: uso {daily.label}. Descárgalo con «kibo setup --descargar».")
+        return Choice(daily, usable, why)
     if usable >= prof.est_gb + SAFETY_GB:
         return Choice(prof, usable)
+    missing = f" (faltan {prof.est_gb + SAFETY_GB - usable:.1f} GB)".replace(".", ",") if forced else ""
     if wanted != DEFAULT_PROFILE:
         return Choice(daily, usable, f"RAM libre {usable:.1f} GB < {prof.est_gb + SAFETY_GB:.1f} GB que pide "
-                                     f"'{wanted}': uso '{daily.name}'. Cierra apps para usar '{wanted}'.")
-    return Choice(daily, usable, f"Aviso: solo {usable:.1f} GB libres; el modelo diario puede ir lento.")
+                                     f"'{wanted}': uso '{daily.name}'. Cierra apps para usar '{wanted}'.{missing}")
+    return Choice(daily, usable, f"Aviso: solo {usable:.1f} GB libres; el modelo diario puede ir lento.{missing}")
 
 
 TURNS = 6            # conversation memory: last turns, whichever model answered them
@@ -84,6 +86,8 @@ class Session:
     doc_folder: object = None         # core.Folder over files_dir, kept so «bórralo» / «cámbialo» reach it
     docs: str = ""                    # the documents last attached in the app's chat, apart from the owner's words
     docs_at: int = -1                 # len(log) when they were attached: that turn is about them
+    chat: bool = True                 # False for the nightly close: no chat preferences in its prompt
+    private: bool = False             # holds project notes: nothing of this chat leaves the Mac (delegate.private)
 
     def about_docs(self, text: str) -> bool:
         """This turn is about the attached document: the turn it came with, a follow-up, or one that names it."""
@@ -118,7 +122,8 @@ class Session:
         return bool(self.turns) and (bool(FOLLOW_UP.search(text) or AND_THEN.match(text)) or len(text.split()) <= 4)
 
 
-def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None = None) -> Agent:
+def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None = None,
+           prefs: bool = True) -> Agent:
     model = OpenAIChatModel(profile.model, provider=OpenAIProvider(base_url=BASE_URL, api_key="local"))
     toolset = MCPToolset(StdioTransport(command=str(PYTHON), args=[str(TOOLS_DIR / "mcp_server.py")],
                                         cwd=str(VAULT), env=dict(os.environ)), max_retries=4)
@@ -129,7 +134,7 @@ def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None
         toolset = toolset.filtered(lambda ctx, td: td.name in allow)
     return Agent(
         model,
-        instructions=prompt.build(skill, today_str()),
+        instructions=prompt.build(skill, today_str(), prefs),
         toolsets=[toolset] if toolset else [],
         retries=4,
         model_settings={"temperature": 0.3, "max_tokens": 12288 if thinking else 4096,  # reasoning needs room
@@ -188,10 +193,11 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     t0 = time.time()
     server.ensure(choice.profile)
     # The 9B "thinks" for minutes on complex prompts; long reasoning is reserved for the foco model.
+    quiet = {} if session.chat else {"prefs": False}
     agent = _agent(choice.profile, route.skill,
                    thinking=route.think or (route.weight == "complex" and choice.profile.name == "foco"),
-                   tools=route.tools)
-    instructions = prompt.build(route.skill, today_str())
+                   tools=route.tools, **quiet)
+    instructions = prompt.build(route.skill, today_str(), session.chat)
     meta = dict(request=request, profile=choice.profile.name, model=choice.profile.model, skill=route.skill,
                 weight=route.weight, instructions=instructions, tools=route.tools)
     from .skills import dynamic
@@ -230,18 +236,20 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
                     raise
                 # 2026-12-06: «Tool 'read_note' exceeded max retries count of 4» ended the reply. The tools
                 # gave up, not the question: answer once more without them, with what the prompt already has.
-                result = _agent(choice.profile, route.skill, thinking=False, tools=[]).run_sync(
+                result = _agent(choice.profile, route.skill, thinking=False, tools=[], **quiet).run_sync(
                     prompt_text + "\n\n(Las herramientas han fallado: responde con lo que ya tienes, sin llamarlas.)",
                     message_history=session.messages() or None)
         except Exception as exc:
             server.touch(busy=False)  # report what really happened before failing
             changes = _diff(before, _snapshot())
-            trajectory.record(**meta, messages=list(captured), answer=None, changes=changes, error=str(exc)[:500])
+            if not session.private:
+                trajectory.record(**meta, messages=list(captured), answer=None, changes=changes, error=str(exc)[:500])
             err = RuntimeError(str(exc))
             err.changes = changes  # type: ignore[attr-defined]
             raise err from exc
     changes = _diff(before, _snapshot())
-    trajectory.record(**meta, messages=result.all_messages(), answer=result.output, changes=changes)
+    if not session.private:
+        trajectory.record(**meta, messages=result.all_messages(), answer=result.output, changes=changes)
     server.touch(busy=False)
     tools = [p.tool_name for m in result.new_messages() for p in getattr(m, "parts", [])
              if isinstance(p, ToolCallPart)]
@@ -288,8 +296,14 @@ def bad_links(text: str) -> list[str]:
                    if not m.group(1).strip().startswith(("http://", "https://")) and not _link_exists(m.group(1))})
 
 
+PRIVATE_LOG = "[privado] chat con notas de proyectos"
+
+
 def log(request: str, action: str, tools: list[str], outcome: str = "ok", delegated_to: str = "",
         tokens_est: int = 0, proposal: str = "") -> None:
+    from .delegate import private_chat
+    if private_chat:  # the log goes to the nightly analyst, which may be an external AI
+        request, action = PRIVATE_LOG, "A turn in a chat with project notes"
     args = [sys.executable, str(TOOLS_DIR / "log_action.py"), "add", "--request", request[:200],
             "--action", action[:300], "--outcome", outcome]
     if tools:

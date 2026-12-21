@@ -34,9 +34,11 @@ SKIN = "#e8c39e"
 MARK = "▸"
 from .config import PROFILES  # noqa: E402
 from .executors import EXECUTORS  # noqa: E402
+from . import worker  # noqa: E402
 
 MODEL_LABEL = {"npu": "Apple Intelligence · Neural Engine", **{p.name: p.label for p in PROFILES.values()},
-               **{e.name: e.label for e in EXECUTORS.values()}, "kibo": "Kibo"}
+               **{e.name: e.label for e in EXECUTORS.values()}, "kibo": "Kibo",
+               "opencode": "OpenCode"}
 COMMANDS = {
     "/voz": "hablar en vez de escribir (atajo: Ctrl+R)",
     "/estado": "memoria libre y qué modelo está cargado",
@@ -81,6 +83,9 @@ for _e in EXECUTORS.values():
     if _e.automatic and _e.enabled:
         MODELS[_e.name] = (_e.label, "en la nube, para lo más difícil" + (f"; gasta de tu {_e.plan}" if _e.plan else ""))
         MODEL_FORCE[_e.name] = _e.name
+if worker.available()[0]:
+    MODELS["opencode"] = ("OpenCode", "hace la obra en la carpeta abierta, encerrado en una copia")
+    MODEL_FORCE["opencode"] = "opencode"
 
 
 def human(path: str) -> str:

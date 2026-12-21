@@ -775,6 +775,15 @@ def review(st: Staging) -> list[str]:
             yes.append(ch)
         else:
             ui.info(f"No toco {ch.rel}.")
+    still = []
+    for ch in yes:  # the answer can take a while: never write over what changed meanwhile
+        # shortcut: a folder to delete is not compared; hash its files if that ever bites
+        p = st.ws.resolve(ch.rel, literal=True)
+        if ch.folder is None and (p.read_bytes() if p.exists() else None) != ch.old:
+            ui.warn(f"{ch.rel} ha cambiado desde que preparé la propuesta: no lo piso. Pídemelo otra vez.")
+        else:
+            still.append(ch)
+    yes = still
     if not yes:
         return []
     try:
