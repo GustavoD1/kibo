@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import Home from "./Home";
 import LiveTurn from "./LiveTurn";
 import Message from "./Message";
 import { useKibo } from "./store";
@@ -13,7 +14,7 @@ export default function Thread() {
     if (!chat?.messages.length) return;
     api<{ notice_due: boolean }>("/api/chats-usage").then((u) => setNotice(u.notice_due)).catch(() => {});
   }, [chat?.id, !!chat?.messages.length]);
-  if (!chat) return <div className="thread" />;
+  if (!chat) return <Home />;
   const seen = () => api("/api/chats-notice-seen", { method: "POST" }).finally(() => setNotice(false));
   return (
     <div className="thread">
@@ -21,8 +22,8 @@ export default function Thread() {
         {notice && (
           <div className="notice" role="note">
             <span>Tus chats se guardan solo en este Mac.</span>
-            <button onClick={seen}>Entendido</button>
-            <button onClick={() => dispatch({ type: "view", view: "settings" })}>Ver en Ajustes</button>
+            <button className="lnk" onClick={seen}>Entendido</button>
+            <button className="lnk" onClick={() => dispatch({ type: "view", view: "settings" })}>Ver en Ajustes</button>
           </div>
         )}
         {chat.messages.map((m, i) => <Message key={i} msg={m} chatId={chat.id} index={i} />)}

@@ -87,6 +87,7 @@ export default function SettingsView() {
       </section>
 
       <section className="card">
+        <h2>Respuestas</h2>
         <Switch label="Buscar en internet cuando haga falta" hint="Kibo sigue decidiendo solo cuándo una pregunta lo necesita. Vale desde el siguiente mensaje."
           on={cfg?.web ?? false} onChange={(web) => flip({ web })} />
         <Switch label="Leer en voz alta" on={cfg?.speak ?? false} onChange={(speak) => flip({ speak })} />

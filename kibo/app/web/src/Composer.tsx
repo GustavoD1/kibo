@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, ApiError, getToken } from "./api";
 import { Icon } from "./icons";
+import ModelPicker from "./ModelPicker";
 import SlashMenu, { SLASH_MENU_ID } from "./SlashMenu";
 import { loadChats, postMessage, useKibo, type Chat } from "./store";
 import "./composer.css";
@@ -153,7 +154,6 @@ export default function Composer({ children }: { children: ReactNode }) {
           <div className="cchips">
             {chips.map((c) => (
               <span key={c.id} className={`cchip ${c.status}`}>
-                <Icon name="clip" />
                 <span>{c.name}</span>
                 {c.status === "up" && <progress max={100} value={c.pct} aria-label={`Subiendo ${c.name}`} />}
                 {c.status === "err" && <span className="err">{c.error}</span>}
@@ -164,12 +164,14 @@ export default function Composer({ children }: { children: ReactNode }) {
         )}
         {error && <div className="err" role="alert">{error}</div>}
         <div className="cbar">
-          <button className="cbtn" aria-label="Adjuntar" disabled={blocked} onClick={() => files.current?.click()}><Icon name="clip" /></button>
-          <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <textarea ref={box} rows={1} value={text} disabled={blocked} aria-label="Mensaje"
             placeholder={blocked ? "Elige una carpeta para empezar" : recording ? (heard ? "Te escucho… me callo y lo escribo solo, o pulsa el micro" : "Escuchando… habla cuando quieras") : "Escribe un mensaje"}
             aria-controls={menuOpen ? SLASH_MENU_ID : undefined} aria-expanded={menuOpen} aria-activedescendant={menuOpen ? active : undefined}
             onChange={(e) => { setText(e.target.value); setMenuOff(false); }} onKeyDown={keys} />
+          <div className="tools">
+          <button className="cbtn" disabled={blocked} onClick={() => files.current?.click()}>Adjuntar</button>
+          <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
+          <button className={`cbtn${recording ? " rec" : ""}`} aria-pressed={recording} disabled={blocked || (running && !recording)} onClick={mic}>{recording ? "Terminar de dictar" : "Dictar"}</button>
           {recording && (
             <span className="meter" aria-hidden="true">
               {Array.from({ length: 12 }, (_, i) => lv[i - 12 + lv.length]).map((e, i) => (
@@ -177,10 +179,11 @@ export default function Composer({ children }: { children: ReactNode }) {
               ))}
             </span>
           )}
-          <button className={`cbtn${recording ? " rec" : ""}`} aria-label={recording ? "Terminar de dictar" : "Dictar"} aria-pressed={recording} disabled={blocked || (running && !recording)} onClick={mic}><Icon name="mic" /></button>
+          <ModelPicker />
           {running
-            ? <button className="cbtn send" aria-label="Parar" onClick={stop}><Icon name="stop" /></button>
-            : <button className="cbtn send" aria-label="Enviar" disabled={blocked} onClick={send}><Icon name="up" /></button>}
+            ? <button className="cbtn send halt" onClick={stop}>Parar</button>
+            : <button className="cbtn send" disabled={blocked} onClick={send}>Enviar</button>}
+          </div>
         </div>
       </div>
     </div>
