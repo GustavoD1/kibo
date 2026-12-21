@@ -80,6 +80,7 @@ describe("Composer", () => {
 
   it("Parar posts /stop while running", async () => {
     show({ turn: { id: "t", chat: "c1", events: [], running: true } });
+    expect(document.querySelector(".tie.on")).toBeTruthy(); // the line you write on is the band while Kibo works
     fireEvent.click(screen.getByRole("button", { name: "Parar" }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/stop" && c.init?.method === "POST")).toBe(true));
   });

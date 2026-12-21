@@ -1,8 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Home from "./Home";
-import { emblemOf } from "./Mark";
-import ProjectsView, { when, type Project } from "./projects";
+import ProjectsView, { halfway, when, type Project } from "./projects";
 import { initial, KiboContext, type State } from "./store";
 import TeamView, { missing, teamSentence, type LocalModel, type Team } from "./TeamView";
 
@@ -32,7 +31,7 @@ describe("Home", () => {
     server([project({}), project({ slug: "viejo", title: "Viejo", status: "done" })]);
     show(<Home />, { pendingProposals: 2 });
     expect(await screen.findByText("Probar la lámpara")).toBeTruthy();
-    expect(await screen.findByText(/Ahora pueden trabajar Qwen 9B, Apple Intelligence y Gemini\. Le falta memoria a Bonsai 27B \(1,3\sGB\)\./)).toBeTruthy();
+    expect(await screen.findByText("Ahora pueden trabajar Qwen 9B, Apple Intelligence y Gemini.")).toBeTruthy();
     expect(screen.queryByText("Viejo")).toBeNull();
     expect(screen.getByRole("button", { name: "Hay 2 propuestas esperando tu decisión" })).toBeTruthy();
   });
@@ -59,7 +58,7 @@ describe("Home", () => {
   it("survives an older Core without these routes", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"detail":"Not Found"}', { status: 404 })));
     show(<Home />);
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
   });
 });
@@ -108,7 +107,7 @@ it("dates a project in words", () => {
   expect(when(project({ updated: "" }), now)).toBe("");
 });
 
-it("gives each AI its emblem and a generic one to the rest", () => {
-  expect(["Kibo", "Ternary Bonsai 27B", "Gemma 4 26B", "Qwen3.5 9B", "Apple Intelligence", "Claude", "Gemini", "OpenCode", "Codex", "ChatGPT", "Otro"].map(emblemOf))
-    .toEqual(["head", "pine", "diamonds", "bars", "comma", "fan", "moons", "square", "well", "letter", "eye"]);
+it("says what git has halfway, and nothing when it is all up", () => {
+  expect(halfway({ branch: "faro-nuevo", changed: 1, unpushed: 3 })).toBe("1 archivo sin commit, 3 commits sin subir (rama faro-nuevo)");
+  expect(halfway({ branch: "main", changed: 0, unpushed: null })).toBe("");
 });

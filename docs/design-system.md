@@ -1,7 +1,7 @@
-# Kibo: sistema de diseño «Hanten»
+# Kibo: sistema de diseño «La cinta»
 
-El *hanten* es la chaqueta de faena de las cuadrillas de oficio japonesas: tela índigo, el emblema del gremio teñido en
-blanco y un dibujo de eslabones en el bajo. Kibo es el ninja que hace de capataz; cada IA lleva su emblema.
+Kibo es un ninja con capucha gris y una cinta roja. De ahí salen los tres colores, que son también los de la terminal
+(`kibo/ui.py`), y el único gesto propio de la interfaz. Todo lo demás es papel, texto y espacio.
 
 Todo cambio de interfaz parte de aquí. Los valores viven en `kibo/app/web/src/theme.css`; `theme.contrast.test.ts` comprueba el
 contraste de cada pareja.
@@ -9,65 +9,57 @@ contraste de cada pareja.
 ## Color
 | Nombre | Variable | Claro | Oscuro | Para qué |
 |---|---|---|---|---|
-| Agua | `--bg` | `#EDF3F6` | `#122631` | Fondo |
-| Hoja | `--sheet` | `#FAFCFD` | `#1A3341` | Donde se escribe: cuadro de texto, diálogos, menús |
-| Retal | `--patch` | `#DCE7ED` | `#203D4C` | Bloques sin borde: lo que pide el dueño, código, elección activa |
-| Tinta | `--txt` | `#13212B` | `#E4EDF1` | Texto |
-| Tinta suave | `--soft` / `--dim` | `#334855` / `#4B5E6B` | `#C3D2DA` / `#9DB3C0` | Texto secundario |
-| Tela | `--cloth` | `#143F58` | `#17455F` | Lateral y botón principal en claro |
-| Cinta | `--band` | `#C0301C` | `#F2654B` | Solo «aquí y ahora» |
-| Enlace | `--link` | `#0A6078` | `#6CC4DA` | Enlaces y foco |
-| Filete / borde | `--line` / `--edge` | `#C2D0D8` / `#6F8492` | `#2E4C5C` / `#718B9A` | Separar filas / borde de controles |
+| Papel | `--bg` | `#F4F6F2` | `#232836` | Fondo de todo, lateral incluido |
+| Hoja | `--sheet` | `#FFFFFF` | `#2B3142` | Solo menús que flotan |
+| Retal | `--patch` | `#EBEEE9` | `#2F3547` | Código, avisos y la fila elegida |
+| Tinta | `--txt` | `#232836` | `#ECEFF4` | Texto |
+| Capucha | `--soft` / `--dim` | `#3B4252` / `#5A6271` | `#C9CED9` / `#A3ABBA` | Texto secundario |
+| Jade | `--link`, `--go` | `#17795A` | `#4FD1A5` | Lo que se puede tocar |
+| Cinta | `--tie` / `--band` | `#E5484D` / `#C8373C` | `#E5484D` / `#FF8A8F` | Kibo trabaja ahora: trazo / texto |
+| Filete / línea | `--line` / `--edge` | `#DBDFD9` / `#858C98` | `#3B4252` / `#7F889A` | Separar filas / línea donde se escribe |
 
-**La cinta roja significa una sola cosa: está pasando ahora** (Kibo trabaja, el micrófono graba, Parar). No es color de marca para
-botones, ni de error, ni de borrar. Los errores se dicen con palabras y una barra de tinta; lo que se borra, con «−» y tachado.
+- **Jade = se puede tocar.** Enlaces, acciones, foco e interruptores. Nunca como adorno ni como fondo de una zona.
+- **Rojo = está pasando ahora.** Kibo trabaja, el micrófono graba, Parar. Aparte, solo la cinta del logo. Ni errores ni borrar:
+  los errores se dicen con palabras sobre un retal, y lo que se borra, con «−» y tachado.
 
-En oscuro la tela tiene que seguir viéndose azul. Si parece negra, está mal.
+## El gesto: la línea
+Se escribe sobre una línea, no dentro de una caja. En reposo es gris; con el foco, jade; mientras Kibo trabaja, es la cinta roja
+que se ata de lado a lado. Sustituye a cualquier rueda, barra o aviso de «pensando». Es la única animación que no provoca el dueño.
+Con «reducir movimiento» se queda roja y quieta.
 
 ## Letra
-- **Rótulo** (`--sign`): Hiragino Sans, peso 800. Marca, títulos de página y nombres propios (proyectos, IAs). Es letra de cartel
-  japonesa, viene en todos los Mac y trae tildes, ñ, ¿ y €. En otros sistemas cae a Yu Gothic, Noto Sans JP o la del sistema.
-- **Trabajo**: la del sistema. Todo lo demás.
-- Tamaños: 12,5 · 14 · 15 · 18 · 30. El texto de lectura va a 15/1,6 y no pasa de 72 caracteres por línea.
-- Mayúscula solo al empezar. Nada de versalitas ni etiquetas encima de los títulos.
+Una sola familia, la del sistema. La jerarquía la dan el tamaño, el peso y el espacio:
+
+| Qué | Tamaño y peso |
+|---|---|
+| Título de página | 26, normal |
+| Lo que pregunta el dueño | 15, 600: hace de título de su respuesta. Más de 280 caracteres, peso normal con un filete |
+| Respuestas y notas | 15, normal, 70 caracteres por línea |
+| Nombre en una fila, elemento actual | 14, 600 |
+| Interfaz | 14, normal |
+| Títulos de sección y datos | 13, normal, `--dim` |
 
 ## Forma
-- Tela recta: sin esquinas redondeadas, sombras, degradados ni desenfoques.
-- Lo único redondo son los emblemas.
-- Primero espacio y retales; el filete solo separa filas de una misma lista.
-- Todo a la izquierda, sobre dos columnas: el margen (emblema, quién) y el trabajo.
+- Una columna de 720 px alineada a la izquierda. Páginas: el nombre a la izquierda (190 px), lo que importa al lado, la acción al final.
+- Las filas se separan con un filete de 1 px. No hay tarjetas.
+- **Un botón es su palabra**, en jade. Relleno solo la acción principal de la página o del diálogo, y como mucho una.
+- Las acciones de una respuesta salen al pasar por ella, al enfocarla y siempre en la última.
+- Esquinas con lógica: 6 px lo que se pulsa y los retales; 8 a 12 px lo que flota (menús, buscador, diálogos); el resto, rectas.
+- El elemento actual se marca con tinta y peso, no con un fondo.
 
-## Marca y emblemas
-- La marca es «kib» y la cabeza del ninja como «o». Nunca dentro de un cuadrado.
-- El icono de la app es la cara a sangre: la tela llena el icono y la cinta lo cruza de lado a lado.
-- Los emblemas (`Mark.tsx`) son discos macizos con la figura calada, a partir de *kamon* tradicionales. No se copian logotipos de
-  nadie. Un modelo desconocido lleva el ojo de serpiente (anillo y punto).
-
-| Emblema | Quién |
-|---|---|
-| Cabeza del ninja | Kibo |
-| Pino | Bonsai |
-| Cuatro rombos | Gemma |
-| Tres barras | Qwen |
-| Coma | Apple Intelligence |
-| Abanico | Claude |
-| Pareja de lunas | Gemini |
-| Escuadra | OpenCode |
-| Carta doblada | IAs que se copian a mano |
-| Brocal de pozo | Codex |
-
-- El dibujo de eslabones (*yoshiwara-tsunagi*) va solo en el bajo del lateral.
+## Marca
+«kibo» de un solo trazo; la «o» es el ninja: cabeza, cinta y dos ojos (`Mark.tsx`). El icono de la app es la misma cara de cerca, a
+sangre: capucha, cinta y ojos (`app/icon.svg`; se generan los tamaños con `npx tauri icon ../icon.svg` desde `app/src-tauri`). La página
+de arranque (`app/ui/index.html`) y el favicon no pasan por la compilación: colores y logo van copiados a mano.
 
 ## Texto
-- Los botones dicen lo que hacen: «Retomar», «Abrir carpeta», «Enviar». Con palabra, no con icono.
-- El estado se escribe: «Listo», «Cargado», «Faltan 1,3 GB». Nunca un punto de color.
-- Un error dice qué ha pasado y qué hacer.
+- Español de España, de tú, frases cortas. Cada texto dice algo que hace falta para usar Kibo; si no, sobra.
+- Los nombres dicen lo que son: «IAs», «Proyectos», «Buscar». Nada temático.
+- Una acción se llama igual en todas partes: «Retomar» es «Retomar» en Hoy, en Proyectos y en la página del proyecto.
 
-## Movimiento
-Uno solo: la cinta se ata (se despliega una vez) cuando Kibo empieza a trabajar. Lo demás responde a un clic. Con
-«reducir movimiento», nada se mueve.
+## Lo que no se hace
+Pastillas y puntos de color, etiquetas en mayúsculas sobre los títulos, degradados, resplandores, sombras, desenfoques, tarjetas iguales
+en fila, iconos decorativos, todo centrado, elementos que se levantan al pasar el ratón, una palabra del titular en otro color.
 
-## Prohibido
-Pastillas y puntos de color · microtextos decorativos · la última palabra del título en otro color · degradados, resplandores y
-desenfoques · filas de tres o cuatro tarjetas iguales · todo centrado · el mismo redondeo en todo · oscuro con un solo acento ·
-crema con naranja · iconos de línea genéricos · tarjetas que se levantan al pasar el ratón · logo de cuadrado con símbolo dentro.
+## Accesibilidad
+Texto 4,5:1 y formas 3:1 como mínimo, foco siempre visible, todo con teclado, estados dichos con palabras además del color.

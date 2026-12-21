@@ -5,41 +5,39 @@
 <title>Kibo</title>
 <style>
   /* Same colours and lettering as the interface (docs/design-system.md): this page has no build, so they are copied. */
-  :root { --bg: #edf3f6; --sheet: #fafcfd; --patch: #dce7ed; --txt: #13212b; --dim: #4b5e6b; --edge: #6f8492; --go: #143f58; --on-go: #edf3f6; --band: #c0301c; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #122631; --sheet: #1a3341; --patch: #203d4c; --txt: #e4edf1; --dim: #9db3c0; --edge: #718b9a; --go: #e4edf1; --on-go: #13212b; --band: #f2654b; } }
+  :root { --bg: #f4f6f2; --txt: #232836; --dim: #5a6271; --line: #dbdfd9; --edge: #858c98; --link: #17795a; --on-go: #ffffff; --tie: #e5484d; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #232836; --txt: #eceff4; --dim: #a3abba; --line: #3b4252; --edge: #7f889a; --link: #4fd1a5; --on-go: #1b2029; } }
   html, body { height: 100%; margin: 0; background: var(--bg); color: var(--txt); font: 15px/1.55 -apple-system, system-ui, sans-serif; }
   body { display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 40px max(40px, calc(50vw - 300px)); box-sizing: border-box; }
   section { max-width: 560px; display: grid; gap: 14px; }
   section[hidden], [hidden] { display: none; }
-  .wordmark { display: flex; align-items: baseline; font: 800 60px/1 "Hiragino Sans", -apple-system, system-ui, sans-serif; letter-spacing: -0.02em; }
-  .wordmark svg { transform: translateY(10px); }
-  h1 { font: 800 24px/1.3 "Hiragino Sans", -apple-system, system-ui, sans-serif; letter-spacing: -0.01em; margin: 0; }
+  .wordmark { display: block; height: 64px; align-self: flex-start; }
+  h1 { font-size: 26px; font-weight: 400; line-height: 1.25; letter-spacing: -0.015em; margin: 0; }
   p { margin: 0; }
   .muted { color: var(--dim); }
   ol { margin: 0; padding-left: 22px; }
   label { display: block; margin-bottom: 4px; }
-  .row { display: flex; gap: 8px; }
-  input { flex: 1; font: inherit; padding: 7px 10px; border: 1px solid var(--edge); border-radius: 0; background: var(--sheet); color: var(--txt); }
-  button { font: inherit; padding: 7px 16px; border: 1px solid var(--edge); border-radius: 0; background: var(--sheet); color: var(--txt); cursor: pointer; }
-  button:hover { background: var(--patch); }
-  button.main { background: var(--go); border-color: var(--go); color: var(--on-go); font-weight: 600; }
-  :focus-visible { outline: 2px solid var(--edge); outline-offset: 2px; }
-  .actions { display: flex; gap: 8px; }
-  progress { width: 100%; height: 8px; accent-color: var(--go); }
+  .row { display: flex; align-items: baseline; gap: 18px; }
+  input { flex: 1; font: inherit; padding: 6px 0; border: 0; border-bottom: 1px solid var(--edge); background: none; color: var(--txt); }
+  button { font: inherit; font-weight: 500; padding: 4px 0; border: 0; background: none; color: var(--link); cursor: pointer; }
+  button:hover { text-decoration: underline; text-underline-offset: 4px; }
+  button.main { background: var(--link); color: var(--on-go); padding: 6px 16px; border-radius: 6px; }
+  button.main:hover { text-decoration: none; filter: brightness(1.08); }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 3px; }
+  .actions { display: flex; align-items: baseline; gap: 20px; }
+  progress { width: 100%; height: 8px; accent-color: var(--link); }
   pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, monospace; color: var(--dim); max-height: 220px; overflow: auto; }
-  .error { padding-left: 10px; border-left: 4px solid var(--txt); font-weight: 600; }
+  .error { font-weight: 600; }
 </style>
 </head>
 <body>
-  <div class="wordmark" role="img" aria-label="Kibo">kib<svg width="60" height="52" viewBox="0 2 124 108" aria-hidden="true">
-    <path d="M97 40q15-8 24 5" stroke="var(--band)" stroke-width="9" fill="none"/>
-    <path d="M95 45q14 7 13 26" stroke="var(--band)" stroke-width="9" fill="none"/>
-    <circle cx="54" cy="58" r="50" fill="currentColor"/>
-    <path d="M9.500 35.500h89q4 8 5 14.500H4.700q1.300-7.500 4.800-14.500z" fill="var(--band)"/>
-    <rect x="17" y="57" width="74" height="24" rx="12" fill="var(--bg)"/>
-    <rect x="30" y="65" width="18" height="8" rx="4" fill="currentColor"/>
-    <rect x="60" y="65" width="18" height="8" rx="4" fill="currentColor"/>
-  </svg></div>
+  <svg class="wordmark" viewBox="0 0 172 68" role="img" aria-label="Kibo" fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 5v58M29 24L6 46M14 39l17 24M46 25v38M46 8.5v.1M64 5v58" />
+    <circle cx="84" cy="44" r="19.5" />
+    <circle cx="134" cy="44" r="19.5" />
+    <path d="M127.5 49.5h2M138.5 49.5h2" stroke-width="5" />
+    <path d="M115 37h38q9 0 14 7M154 37q7-1 11-6" stroke="var(--tie)" />
+  </svg>
 
   <!-- Shown while `kibo serve` starts (about a second); then the window moves to the real interface. -->
   <section id="boot"><p>Arrancando Kibo…</p></section>

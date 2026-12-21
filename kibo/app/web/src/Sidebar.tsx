@@ -5,14 +5,14 @@ import Dialog from "./Dialog";
 import FolderDialog from "./FolderDialog";
 import { Icon } from "./icons";
 import { Wordmark } from "./Mark";
-import { dropQuestion, formatSize, groupChats, loadChats, postMessage, useKibo, type Chat, type ChatSummary, type Mode, type View } from "./store";
+import { dropQuestion, groupChats, loadChats, openChat, postMessage, useKibo, type Chat, type ChatSummary, type Mode, type View } from "./store";
 
 export const SAVE_TEXT = "Guarda este chat en memoria";
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Algo falló");
 
-const NAV: [View, string][] = [["projects", "Proyectos"], ["team", "Cuadrilla"], ["skills", "Skills"], ["proposals", "Propuestas"]];
+export const NAV: [View, string][] = [["projects", "Proyectos"], ["team", "IAs"], ["skills", "Skills"], ["proposals", "Propuestas"]];
 
-export default function Sidebar() {
+export default function Sidebar({ onFind }: { onFind?: () => void }) {
   const { state, dispatch } = useKibo();
   const { mode } = state;
   const [ask, setAsk] = useState(false);
@@ -24,8 +24,7 @@ export default function Sidebar() {
   const loadArchived = () => api<ChatSummary[]>(`/api/chats?mode=${mode}&archived=1`).then(setArchived);
   const refresh = () => Promise.all([loadChats(dispatch, mode), archived ? loadArchived() : null]);
   const leave = () => dropQuestion(state.turn); // every way out of the open chat cancels its pending question
-  const open = (id: string) => (id === state.currentChat?.id ? Promise.resolve() : leave())
-    .then(() => api<Chat>(`/api/chats/${id}`)).then((chat) => dispatch({ type: "chat", chat })).catch(() => {});
+  const open = (id: string) => openChat(dispatch, state, id).catch(() => {});
   const create = () => {
     if (mode === "chat") return void leave().then(() => dispatch({ type: "chat", chat: null }));
     setAsk(true);
@@ -98,6 +97,8 @@ export default function Sidebar() {
       <button className="nav new" onClick={create}>
         {mode === "chat" ? "Nuevo chat" : "Nueva sesión en carpeta…"}
       </button>
+      <button className="nav" onClick={onFind}>Buscar<kbd>⌘K</kbd></button>
+      <button className="nav" aria-current={state.view === "chat" && !state.currentChat ? "page" : undefined} onClick={() => leave().then(() => dispatch({ type: "chat", chat: null }))}>Hoy</button>
       {NAV.map(([v, label]) => (
         <button key={v} className="nav" aria-current={state.view === v ? "page" : undefined} onClick={() => dispatch({ type: "view", view: v })}>
           {label}
@@ -121,9 +122,7 @@ export default function Sidebar() {
         <button className="nav" aria-current={state.view === "settings" ? "page" : undefined} onClick={() => dispatch({ type: "view", view: "settings" })}>
           Ajustes
         </button>
-        <span className="r">Chats: {formatSize(state.usageBytes)}</span>
       </div>
-      <div className="hem" />
     </nav>
   );
 }

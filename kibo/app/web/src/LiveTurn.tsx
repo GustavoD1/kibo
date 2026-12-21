@@ -29,7 +29,7 @@ export default function LiveTurn({ chatId }: { chatId: string }) {
         // After done only the answer stays, until the reloaded chat replaces it.
         if (!running && e.type !== "answer") return null;
         switch (e.type) {
-          case "thinking": return i < events.length - 1 ? null : <div key={e.seq} className="ribbon">{e.text}</div>;
+          case "thinking": return i < events.length - 1 ? null : <div key={e.seq} className="now">{e.text}</div>;
           case "info": case "ok": case "say": return <div key={e.seq} className={`ln ${e.type}`}>{e.text}</div>;
           case "warn": case "error": return <div key={e.seq} className="ln err">{e.text}</div>;
           case "plan": return e === plan ? <PlanCard key="plan" plan={e} /> : null;

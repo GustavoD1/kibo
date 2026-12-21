@@ -9,9 +9,7 @@ describe("Message", () => {
   it("renders markdown, comma decimals, sources and warnings", () => {
     render(<Message msg={kibo} chatId="c" index={1} />);
     expect(screen.getByText("mundo").tagName).toBe("STRONG");
-    expect(screen.getByText("Qwen 7B").tagName).toBe("B");
-    expect(screen.getByText("9,5 s")).toBeTruthy();
-    expect(document.querySelector("[data-emblem=bars]")).toBeTruthy();
+    expect(screen.getByText("Qwen 7B, 9,5 s")).toBeTruthy();
     expect(screen.getByText("a")).toBeTruthy();
     expect(screen.getByRole("link", { name: "x.org" })).toBeTruthy();
     expect(screen.getByText("Cuidado").className).toContain("err");

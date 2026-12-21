@@ -13,8 +13,8 @@ const lum = (hex: string) => {
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
 const TEXT = [["txt", "bg"], ["txt", "sheet"], ["txt", "patch"], ["soft", "bg"], ["soft", "sheet"], ["soft", "patch"], ["dim", "bg"], ["dim", "sheet"], ["dim", "patch"],
-  ["link", "bg"], ["link", "sheet"], ["link", "patch"], ["bg", "link"], ["on-band", "band"], ["on-go", "go"], ["cloth-txt", "cloth"], ["cloth-txt", "cloth2"], ["cloth-dim", "cloth"], ["cloth-dim", "cloth2"]];
-const SHAPES = [["edge", "bg"], ["edge", "sheet"], ["band", "bg"], ["band", "patch"], ["cloth-band", "cloth"]];
+  ["link", "bg"], ["link", "sheet"], ["link", "patch"], ["on-go", "go"], ["band", "bg"]];
+const SHAPES = [["edge", "bg"], ["edge", "sheet"], ["tie", "bg"], ["link", "bg"]];
 
 describe.each(["light", "dark"])("%s", (theme) => {
   const t = tokens(theme);

@@ -30,10 +30,10 @@ describe("LiveTurn", () => {
         <LiveTurn chatId={chatId} />
       </KiboContext.Provider>,
     );
-  const ribbons = () => document.querySelectorAll(".ribbon").length;
+  const ribbons = () => document.querySelectorAll(".now").length;
   const ans = { type: "answer", text: "Respuesta final", meta: {}, sources: [], urls: [], warnings: [] };
 
-  it("shows one ribbon for several thinkings and none after thinking_end", () => {
+  it("shows one line of status for several thinkings and none after thinking_end", () => {
     host("c", [{ type: "thinking", text: "a" }, { type: "thinking", text: "b" }]);
     expect(ribbons()).toBe(1);
     cleanup();

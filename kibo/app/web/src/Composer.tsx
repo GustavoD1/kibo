@@ -168,6 +168,7 @@ export default function Composer({ children }: { children: ReactNode }) {
             placeholder={blocked ? "Elige una carpeta para empezar" : recording ? (heard ? "Te escucho… me callo y lo escribo solo, o pulsa el micro" : "Escuchando… habla cuando quieras") : "Escribe un mensaje"}
             aria-controls={menuOpen ? SLASH_MENU_ID : undefined} aria-expanded={menuOpen} aria-activedescendant={menuOpen ? active : undefined}
             onChange={(e) => { setText(e.target.value); setMenuOff(false); }} onKeyDown={keys} />
+          <div className={`tie${running ? " on" : ""}`} />
           <div className="tools">
           <button className="cbtn" disabled={blocked} onClick={() => files.current?.click()}>Adjuntar</button>
           <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />

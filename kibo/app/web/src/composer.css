@@ -1,35 +1,41 @@
 .dropzone { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.dropzone.drag .thread, .dropzone.drag .page { outline: 3px dashed var(--link); outline-offset: -12px; }
-.composer { position: relative; max-width: 840px; width: 100%; padding: 0 28px 22px 80px; display: flex; flex-direction: column; gap: 8px; }
-.cbar { background: var(--sheet); border: 1px solid var(--edge); border-bottom: 4px solid var(--cloth); }
-[data-theme="dark"] .cbar { border-bottom-color: var(--edge); }
-.cbar:focus-within { outline: 2px solid var(--link); outline-offset: 1px; }
-.cbar textarea { display: block; width: 100%; min-height: 46px; max-height: 200px; resize: none; border: 0; background: none; padding: 12px 14px 4px; font-size: 15px; field-sizing: content; }
+.dropzone.drag .thread, .dropzone.drag .page { outline: 2px dashed var(--link); outline-offset: -12px; }
+.composer { position: relative; max-width: 800px; width: 100%; padding: 0 40px 20px; display: flex; flex-direction: column; gap: 8px; }
+
+/* You write on a line, not in a box. While Kibo works, that line is the ninja's red band: the only red there is. */
+.cbar textarea { display: block; width: 100%; min-height: 40px; max-height: 200px; resize: none; border: 0; background: none; padding: 8px 0 9px; font-size: 16px; line-height: 1.45; field-sizing: content; }
 .cbar textarea:focus-visible { outline: none; }
 .cbar textarea::placeholder { color: var(--dim); }
-.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; padding: 4px 6px 6px; }
-.cbtn { border: 0; background: none; padding: 5px 9px; color: var(--soft); }
-.cbtn:hover:not(:disabled) { background: var(--patch); color: var(--txt); }
-.cbtn.send { background: var(--go); color: var(--on-go); font-weight: 600; padding: 6px 18px; margin-left: 8px; }
-.cbtn.send:hover:not(:disabled) { background: var(--link); color: var(--bg); }
-.cbtn.halt, .cbtn.halt:hover:not(:disabled), .cbtn.rec, .cbtn.rec:hover:not(:disabled) { background: var(--band); color: var(--on-band); font-weight: 600; }
-.pick { margin-left: auto; display: inline-flex; align-items: baseline; gap: 10px; min-width: 0; font-size: 13px; color: var(--dim); }
-.pick label { display: inline-flex; align-items: center; color: var(--txt); }
-.pick select { appearance: none; field-sizing: content; border: 0; background: none; padding: 5px 20px 5px 8px; margin-right: -18px; max-width: 15rem; text-overflow: ellipsis; cursor: pointer; }
-.pick select:hover { background: var(--patch); }
+.tie { position: relative; height: 2px; overflow: hidden; }
+.tie::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--edge); }
+.cbar:focus-within .tie::before { height: 2px; background: var(--link); }
+.tie.on::before, .cbar:focus-within .tie.on::before { height: 2px; background: color-mix(in srgb, var(--tie) 35%, var(--bg)); }
+.tie.on::after { content: ""; position: absolute; inset: 0; background: var(--tie); transform-origin: left; animation: tie 1.8s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+@keyframes tie { 0% { transform: scaleX(0); } 55% { transform: scaleX(1); } 100% { transform: translateX(100%); } }
+
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding-top: 8px; }
+.cbtn { border: 0; background: none; padding: 4px 0; color: var(--dim); }
+.cbtn:hover:not(:disabled) { color: var(--link); }
+.cbtn.send { color: var(--link); font-weight: 600; }
+.cbtn.send:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.cbtn.halt, .cbtn.halt:hover:not(:disabled), .cbtn.rec, .cbtn.rec:hover:not(:disabled) { color: var(--band); font-weight: 600; }
+.pick { margin-left: auto; display: inline-flex; align-items: center; min-width: 0; color: var(--dim); }
+.pick label { display: inline-flex; align-items: center; }
+.pick select { appearance: none; field-sizing: content; border: 0; background: none; padding: 4px 20px 4px 4px; margin-right: -18px; max-width: 15rem; text-overflow: ellipsis; cursor: pointer; }
+.pick select:hover { color: var(--link); }
 .pick option { background: var(--sheet); color: var(--txt); }
 .pick .icon { pointer-events: none; width: 13px; height: 13px; }
-.cchips { display: flex; flex-wrap: wrap; gap: 8px; }
-.cchip { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; padding: 4px 6px 4px 11px; border: 1px solid var(--edge); border-left-width: 1px; background: var(--sheet); }
-.cchip progress { width: 70px; height: 5px; accent-color: var(--link); }
+.cchips { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.cchip { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.cchip progress { width: 70px; height: 4px; accent-color: var(--link); }
 .cchip button { display: inline-flex; border: 0; background: none; color: var(--dim); padding: 4px; }
-.slash { position: absolute; left: 80px; right: 28px; bottom: 100%; max-height: 260px; overflow-y: auto; background: var(--sheet); border: 1px solid var(--edge); z-index: 5; }
-.slash-opt { display: flex; align-items: baseline; gap: 12px; padding: 7px 14px; cursor: pointer; }
+.slash { position: absolute; left: 28px; right: 40px; bottom: 100%; max-height: 270px; overflow-y: auto; padding: 6px 0; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; z-index: 5; }
+.slash-opt { display: flex; align-items: baseline; gap: 12px; padding: 5px 12px; cursor: pointer; }
 .slash-opt[aria-selected="true"] { background: var(--patch); }
 .slash-name { font-weight: 600; }
-.slash-kind { margin-left: auto; font-size: 12.5px; color: var(--dim); }
-.meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; margin: 0 8px; }
-.meter i { width: 3px; background: var(--edge); transition: height 0.12s; }
-.meter i.on { background: var(--band); }
-.page + .composer, .coreview:has(> .page) + .composer { padding-left: 28px; max-width: 836px; }
-@container (max-width: 620px) { .composer { padding-left: 28px; } .slash { left: 28px; } .free { display: none; } }
+.slash-opt[aria-selected="true"] .slash-name { color: var(--link); }
+.slash-kind { margin-left: auto; font-size: 13px; color: var(--dim); }
+.meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+.meter i { width: 2px; background: var(--edge); transition: height 0.12s; }
+.meter i.on { background: var(--tie); }
+@container (max-width: 620px) { .composer { padding-left: 24px; padding-right: 24px; } .slash { left: 12px; right: 24px; } }
