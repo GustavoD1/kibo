@@ -24,6 +24,8 @@ from kibo.config import PROFILES, Profile
     ("¿qué puedo hacer con OpenCode?", None),
     ("arregla el test con opencode", "arregla el test con opencode"),
     ("Kibo, quiero que corrijas la suma usando OpenCode", "Kibo, quiero que corrijas la suma usando OpenCode"),
+    ("arregla el problema de login con OpenCode", "arregla el problema de login con OpenCode"),
+    ("¿me puedes arreglar el test con OpenCode?", "¿me puedes arreglar el test con OpenCode?"),
     ("compara Cursor con OpenCode", None),
     ("haz una tabla de diferencias de Cursor con OpenCode", None),
     ("he tenido un problema con opencode, ayúdame", None),

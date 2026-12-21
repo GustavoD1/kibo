@@ -37,11 +37,11 @@ _QUESTION = re.compile(r"^\W*¿\s*(qu[eé]|c[oó]mo|cu[aá]\w+|d[oó]nde|por qu[
 # «con OpenCode» alone is a mention («compara Cursor con OpenCode»): it takes an order to work on something
 _WITH = re.compile(r"(?:con|usando|v[ií]a)\b", re.I)
 _ORDER = re.compile(
-    r"^\W*(?:(?:oye|kibo|vale|ahora|venga|porfa|por favor|quiero que|necesito que|puedes)\b[\s,:]*)*(?:me\s+)?"
+    r"^\W*(?:(?:oye|kibo|vale|ahora|venga|porfa|por favor|quiero que|necesito que|puedes|me)\b[\s,:]*)*"
     r"(?:arregl|corrig|corrij|haz\b|hac|hag|cre[aeé]|añad|agreg|cambi|modifi|refactori|reescrib|escrib|implement|program|"
     r"complet|termin|acab|actuali|quit|elimin|borr|renombr|mejor|optimi|migr|prueb|prob|ejecut|document|limpi|"
     r"resuelv|resolv|solucion)", re.I)
-_COMPARES = re.compile(r"\b(?:compar|diferenci|problema|frente a|versus|vs)", re.I)
+_COMPARES = re.compile(r"\b(?:compar|diferenci|frente a|versus|vs)", re.I)
 _VOCATIVE = re.compile(rf"^\s*(?:(?:oye\s+)?kibo[,:]?\s+)?(?:oye\s+)?{_NAME}\s*[,:]\s*", re.I)
 
 
