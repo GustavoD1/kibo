@@ -154,6 +154,45 @@ def test_a_tie_goes_to_the_project_called_that(notes):
     assert projects.parse("¿cómo va faro?").slug == "faro"  # not the newest one that mentions it
 
 
+def test_the_exact_name_wins_over_a_newer_one(notes):
+    (notes / "faro-web.md").write_text(NOTE.format(title="Faro web", status="active", updated="2026-05-01"))
+    (notes / "app-c3.md").write_text(NOTE.format(title="App C3", status="draft", updated="2026-01-01"))
+    (notes / "faro.md").write_text(NOTE.format(title="Faro", status="active", updated="2026-01-01"))
+    assert projects.parse("¿Por dónde íbamos con Faro?").slug == "faro"
+    assert projects.parse("¿Por dónde íbamos con App C3?").slug == "app-c3"
+
+
+def test_a_private_chat_writes_nothing_in_the_notes(notes, local, monkeypatch):
+    asked, sink = local
+    assert main.handle("apunta que el siguiente paso es pintar el faro", agent.Session(private=True), None) is None
+    assert not asked and "No lo escribo en tus notas" in said(sink, "warn")
+    main.handle("apunta que el siguiente paso es pintar la valla", agent.Session(), None)
+    assert len(asked) == 1  # a normal chat still does
+
+
+def test_mal_right_after_a_private_turn(tmp_path, monkeypatch):
+    from vaultlib import today_str
+    monkeypatch.setattr(main, "VAULT", tmp_path)
+    monkeypatch.setattr(main.subprocess, "run", lambda *a, **k: pytest.fail("recorded"))
+    (tmp_path / "raw/actions").mkdir(parents=True)
+    (tmp_path / "raw/actions" / f"{today_str()}.jsonl").write_text(
+        '{"ts": "1", "request": "otra cosa"}\n{"ts": "2", "request": "%s"}\n' % agent.PRIVATE_LOG)
+    ok, msg = main.record_feedback("no, era llamar a Marta", "negative")
+    assert not ok and "no salen de este Mac" in msg
+
+
+def test_dictation_in_a_private_chat_is_not_saved(notes, monkeypatch, rec_sink):
+    from kibo import voice
+    monkeypatch.setattr(voice, "stop_speaking", lambda: None)
+    monkeypatch.setattr(voice, "flush_input", lambda: None)
+    monkeypatch.setattr(voice, "capture", lambda **k: "el faro lleva dos capas")
+    monkeypatch.setattr(voice, "save_dictation", lambda *a: pytest.fail("saved"))
+    got = []
+    monkeypatch.setattr(main, "handle", lambda text, *a: got.append(text))
+    main.voice_turn(agent.Session(private=True), None)
+    assert got == ["el faro lleva dos capas"]
+
+
 def test_no_trajectory(monkeypatch):
     from kibo.config import PROFILES
     from kibo.router import route
@@ -179,6 +218,14 @@ def test_private_survives_a_restart(tmp_path, monkeypatch):
     session.private = True
     runner._save(chat, 0)
     assert Runner(lambda ev: None)._session(chats.load(chat.id))[0].private
+
+    runner = Runner(lambda ev: None)  # /nuevo makes a new session, but the messages are still in the chat
+    fresh = chats.load(chat.id)
+    folder = runner._session(fresh)[1]
+    runner._sessions[chat.id] = (agent.Session(), folder)
+    runner._events = []
+    runner._save(fresh, len(fresh.messages))
+    assert chats.load(chat.id).private and runner._sessions[chat.id][0].private
     ui.set_sink(None)
 
 

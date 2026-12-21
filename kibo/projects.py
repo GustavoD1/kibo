@@ -150,10 +150,12 @@ def parse(text: str) -> Project | str | None:
     if LIST_RE.fullmatch(t):
         return "list"
     m = next((m for rx in ASK_RES if (m := rx.match(t))), None)
-    if not m or not (asked := _words(m.group(1))):
+    if not m:
         return None
-    name = m.group(1).strip(" ?!.¿¡")
-    scored = [(len(asked & _words(f"{p.slug} {p.title}")), fold(p.title).startswith(name), p.updated, p) for p in load()]
+    name, asked, every = m.group(1).strip(" ?!.¿¡"), _words(m.group(1)), load()
+    if exact := next((p for p in every if name in (fold(p.title), fold(p.slug))), None):
+        return exact
+    scored = [(len(asked & _words(f"{p.slug} {p.title}")), fold(p.title).startswith(name), p.updated, p) for p in every]
     best = max((s for s in scored if s[0]), key=lambda s: s[:3], default=None)  # a tie: the one called that, then the newest
     return best[3] if best else None
 
@@ -174,7 +176,7 @@ def _attachment(p: Project) -> str:
 def flow(found: Project | str, session, text: str, forced: str | None, answer) -> str | None:
     """answer: __main__.handle_one."""
     if found == "list":
-        shown = [p for p in load() if p.status in ("active", "paused")]
+        shown = [p for p in load() if p.status != "done"]
         out = "\n".join(f"- **{p.title}** ({p.updated}): {p.next or 'sin próximo paso anotado'}" for p in shown) \
             or "No tengo apuntado ningún proyecto activo ni en pausa."
         session.private = session.private or any(p.private for p in shown)  # their next steps are in the chat now

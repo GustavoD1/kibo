@@ -23,6 +23,11 @@ from kibo.config import PROFILES, Profile
     ("abre OpenCode", None),
     ("¿qué puedo hacer con OpenCode?", None),
     ("arregla el test con opencode", "arregla el test con opencode"),
+    ("Kibo, quiero que corrijas la suma usando OpenCode", "Kibo, quiero que corrijas la suma usando OpenCode"),
+    ("compara Cursor con OpenCode", None),
+    ("haz una tabla de diferencias de Cursor con OpenCode", None),
+    ("he tenido un problema con opencode, ayúdame", None),
+    ("ayer estuve trabajando con OpenCode", None),
 ])
 def test_parse(text, task):
     assert worker.parse(text) == task
@@ -89,6 +94,21 @@ def test_yes_applies_and_undo_returns_everything(job):
     assert "salida.log" not in after and after[".env"] == "CLAVE=123\n"  # ignored out; secret not deleted
     assert edits.undo(session.folder.ws)
     assert files(root) == before
+
+
+def test_a_package_called_like_the_folder_is_not_the_root(job):
+    root, session, runner, _, sink = job
+
+    def package(*a):
+        def extra(obra):
+            (obra / root.name).mkdir()
+            (obra / root.name / "mates.py").write_text("otro archivo\n")
+        return runner(*a, extra=extra)
+    sink.reply = "t"
+    worker.flow("arregla la suma", session, runner=package)
+    assert "a + b" in (root / "mates.py").read_text()
+    assert (root / root.name / "mates.py").read_text() == "otro archivo\n"
+    assert "salida.log" in str([c for c in sink.calls if c[0] == "warn"])  # ignored by git: left out, and said
 
 
 def test_no_changes_nothing(job):
@@ -176,6 +196,10 @@ def test_handle_with_a_folder(monkeypatch, job):
     assert main.handle("arregla la suma", session, "opencode") == "hecho"
     assert main.handle("pídele a OpenCode que arregle el test", session, None) == "hecho"
     assert got == ["arregla la suma", "Arregle el test"]
+    # «Retomar» with OpenCode still picked in the selector: the note answers, not OpenCode
+    monkeypatch.setattr(main.projects, "parse", lambda t: "list")
+    monkeypatch.setattr(main.projects, "flow", lambda *a: "la nota")
+    assert main.handle("¿Por dónde íbamos con Faro?", session, "opencode") == "la nota" and len(got) == 2
 
 
 def test_profile_and_environment(tmp_path, monkeypatch):
@@ -205,6 +229,8 @@ def test_real_sandbox(tmp_path):
         pytest.skip("already inside a sandbox")
     assert probe.returncode == 0 and probe.stdout == "visible"
     assert "secreto" not in run(f"/bin/cat '{home}/clave'").stdout
+    real = worker.sandbox_profile(w, Path.home(), 8080, 5555)  # preferences go through cfprefsd, outside the cage
+    assert subprocess.run(["sandbox-exec", "-p", real, "defaults", "read", "-g"], capture_output=True).returncode != 0
     run(f"echo x > '{tmp_path.resolve()}/fuera'")
     assert not (tmp_path / "fuera").exists()
 

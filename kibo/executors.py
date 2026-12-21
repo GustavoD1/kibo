@@ -188,6 +188,7 @@ def agy_profile(tmp: str) -> str:
         f'(allow file-write* {sub(home / ".gemini", tmp)} (subpath "/dev"))',
         "(deny signal)", "(allow signal (target same-sandbox))",
         "(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)",
+        "(deny user-preference-read)", "(deny user-preference-write)",
         '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))'])
 
 

@@ -209,7 +209,8 @@ class Runner:
         made = [n for n in made if (chats.ROOT / "files" / chat.id / n).is_file()]  # a document made in the chat
         chat.messages.append({"role": "kibo", "text": reply, "files": made, "meta": meta})
         chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
-        chat.private = self._sessions[chat.id][0].private
+        session = self._sessions[chat.id][0]
+        session.private = chat.private = chat.private or session.private  # /nuevo forgets, but the messages stay
         chats.save(chat)
         return reply if answers else ""
 
