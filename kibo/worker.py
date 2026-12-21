@@ -376,6 +376,8 @@ def flow(task: str, session, *, runner=None) -> str | None:
         if (failed or seen.error) and not seen.text:
             ui.error(f"OpenCode no ha podido: {seen.error or failed}")
             return None
+        if failed or seen.error:
+            ui.warn(f"OpenCode no ha terminado bien ({seen.error or failed}): mira con cuidado lo que propone.")
         changes = _differences(root, w / "obra", manifest)
     finally:
         shutil.rmtree(w, ignore_errors=True)  # our own mkdtemp

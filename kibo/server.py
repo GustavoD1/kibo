@@ -178,7 +178,9 @@ def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None
     """Make sure the server is up with this profile's model, restarting it to free the old one.
     vision=True serves the same model with mlx_vlm.server (image turns) on the same port: never two models."""
     kind = "vision" if vision else "text"
-    gguf = not vision and profile.engine == "gguf"
+    gguf = profile.engine == "gguf"
+    if vision and gguf:  # before stopping the model that is loaded
+        raise RuntimeError(f"{profile.label} no puede ver fotos: hace falta un modelo de MLX")
     name = "llama-server" if gguf else "mlx_vlm.server" if vision else "mlx_lm.server"
     probe = (True,) if gguf else ()
     cur = current()

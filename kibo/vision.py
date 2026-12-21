@@ -18,7 +18,7 @@ MAX_SIDE = 1024        # longest side sent to the model: bounds memory and time
 
 def pick_profile() -> tuple[Profile, str]:
     """The largest configured Qwen3.5 that fits in free RAM with an image, else the smallest with a note."""
-    found = sorted((p for p in PROFILES.values() if "qwen3.5" in p.model.lower()), key=lambda p: -p.est_gb)
+    found = sorted((p for p in PROFILES.values() if p.engine == "mlx" and "qwen3.5" in p.model.lower()), key=lambda p: -p.est_gb)
     if not found:
         raise RuntimeError("No tengo configurado un modelo Qwen3.5 para entender fotos.")
     cands = [dataclasses.replace(p, est_gb=p.est_gb + VISION_EXTRA_GB) for p in found]

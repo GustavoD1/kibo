@@ -39,8 +39,12 @@ async function openProject(dispatch: Dispatch<Action>, turn: State["turn"], p: P
 export function ProjectRows({ list }: { list: Project[] }) {
   const { state, dispatch } = useKibo();
   const [err, setErr] = useState("");
-  const busy = state.turn.running;
-  const open = (p: Project, ask: boolean) => { setErr(""); openProject(dispatch, state.turn, p, ask).catch((e) => setErr(e instanceof Error ? e.message : "No se pudo abrir")); };
+  const [opening, setOpening] = useState(false);
+  const busy = state.turn.running || opening;
+  const open = (p: Project, ask: boolean) => {
+    setErr(""); setOpening(true);
+    openProject(dispatch, state.turn, p, ask).catch((e) => setErr(e instanceof Error ? e.message : "No se pudo abrir")).finally(() => setOpening(false));
+  };
   return (
     <>
       {err && <p className="err" role="alert">{err}</p>}
@@ -68,10 +72,10 @@ export default function ProjectsView() {
   return (
     <main className="page">
       <h1>Proyectos</h1>
-      <p className="lead">Por dónde ibas en cada uno, según tus notas. «Retomar» lo lee y te lo cuenta un modelo de este Mac: esas notas no salen de aquí.</p>
+      <p className="lead">Por dónde ibas en cada uno, según tus notas. «Retomar» abre un chat donde un modelo de este Mac te lo cuenta.{list?.some((p) => p.private) && " Ese chat se queda aquí: no usa internet ni IAs externas."}</p>
       {error && <p className="err" role="alert">{error}</p>}
       {list?.length === 0 && !error && <p>Aún no hay proyectos. Dile a Kibo dónde están tus notas en <code>[projects] notes</code>, dentro de kibo.toml.</p>}
-      {live.length > 0 && <ProjectRows list={live} />}
+      {live.length > 0 && <><h2 className="sr">En marcha</h2><ProjectRows list={live} /></>}
       {done.length > 0 && <><h2>Terminados</h2><ProjectRows list={done} /></>}
     </main>
   );

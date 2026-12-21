@@ -30,7 +30,7 @@ span.emblem { align-items: center; }
 .msg .err, .live .err { margin-top: 8px; }
 .after { font-size: 13.5px; color: var(--soft); margin-top: 8px; }
 .metaline { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 8px 0 -20px; font-size: 12.5px; opacity: 0; }
-.msg:hover .metaline, .msg:focus-within .metaline, .msg:last-of-type .metaline { opacity: 1; }
+.msg:hover .metaline, .msg:focus-within .metaline, .msg:nth-last-child(1 of .msg) .metaline { opacity: 1; }
 @media (hover: none) { .metaline { opacity: 1; } }
 .metaline button { border: 0; background: none; color: var(--dim); padding: 2px 0; }
 .metaline button:hover, .metaline button[aria-pressed="true"] { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
