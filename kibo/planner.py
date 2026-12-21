@@ -55,6 +55,7 @@ SKILL_TOOLS = {
     "create-skill": ["list_notes", "read_note", "search", "new_proposal", "write_proposal", "log_action"],
     "research-topic": ["read_note", "list_notes", "write_wiki", "append_line", "log_action"],
 }
+READING = {"semantic_search", "search", "read_note", "list_notes", "status"}  # all a private chat may use
 ALWAYS = {"log_action"}  # writes must be logged; cheap to include for writing skills
 
 INSTRUCTIONS = ("You are the planner of a personal assistant. Pick the skill and the smallest set of tools for "

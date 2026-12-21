@@ -34,13 +34,15 @@ def status() -> None:
     ui.status_table(memory.available_gb(), npu.available(), server.current(), PROFILES, SAFETY_GB)
 
 
-def record_feedback(text: str, sentiment: str, request: str | None = None, private: bool = False) -> tuple[bool, str]:
+def record_feedback(text: str, sentiment: str, request: str | None = None,
+                    private: bool | None = None) -> tuple[bool, str]:
     """Attach the owner's correction or approval to Kibo's last action (learning-loop signal): (recorded, message)."""
     from vaultlib import today_str
     if not text.strip():
         return False, "Dime qué cambiar: /mal <qué hice mal>"
-    if private or delegate.private_chat:  # corrections go to the nightly analyst, which may be an external AI
-        return False, "En este chat no guardo comentarios: lleva notas de tus proyectos, que no salen de este Mac."
+    no = "En este chat no guardo comentarios: lleva notas de tus proyectos, que no salen de este Mac."
+    if delegate.private_chat if private is None else private:  # they go to the nightly analyst, maybe an external AI
+        return False, no
     log = VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
     rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
     if request:  # feedback on a specific answer: the newest action with that request (a [core:…] tag may precede it)
@@ -49,7 +51,10 @@ def record_feedback(text: str, sentiment: str, request: str | None = None, priva
                         and re.sub(r"^\[core:[^\]]*\] ", "", r.get("request", "")).startswith(head)), None)
     else:
         lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"  # owner's turns, folder too
-                        and (not r.get("request", "").startswith("[") or r["request"].startswith("[core:"))), None)
+                        and (not r.get("request", "").startswith("[")
+                             or r["request"].startswith(("[core:", agent.PRIVATE_LOG)))), None)
+        if lastrow and lastrow["request"] == agent.PRIVATE_LOG:  # «kibo --mal …» right after a private turn
+            return False, no
     if not lastrow:
         return False, "No hay ninguna respuesta de hoy a la que asociar el comentario."
     subprocess.run([sys.executable, str(TOOLS_DIR / "log_action.py"), "feedback", "--ref", lastrow["ts"],
@@ -446,7 +451,8 @@ def _handle(text: str, session: agent.Session, forced: str | None, force_skill: 
     if asked:  # «planifica X»: analysis, steps, owners and briefings; the owner approves each step
         return plan_flow(*asked, session)
     said = worker.parse(text)
-    job = said or (text if forced == "opencode" else None)
+    found = None if said else projects.parse(text)  # «Retomar» is for the note, whoever is picked in the selector
+    job = said or (text if forced == "opencode" and not found else None)
     if job:
         if session.folder:
             out = worker.flow(job, session)
@@ -457,7 +463,6 @@ def _handle(text: str, session: agent.Session, forced: str | None, force_skill: 
             return None
     if forced == "opencode":  # only picked in the selector, with no folder: answer as usual
         forced = None
-    found = projects.parse(text)
     if found:
         out = projects.flow(found, session, text, forced, handle_one)
         session.remember(text, out)
@@ -644,6 +649,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         if r.delegate:
             ui.warn(f"No lo delego: {delegate.PRIVATE}. Lo intento en local.")
             r.delegate = False
+        if r.skill != "query-vault" and r.skill in planner.SKILL_TOOLS:  # they all write in the notes
+            ui.warn(f"No lo escribo en tus notas: {delegate.PRIVATE}. Pídemelo en un chat nuevo.")
+            return None
     r.docs = session.about_docs(text)
     ask = text + session.docs + DOC_NOTE if r.docs else text  # what the models get; routing reads only `text`
     from . import core
@@ -847,6 +855,12 @@ def voice_turn(session: agent.Session, forced: str | None, confirm=None) -> None
             return
         break
     got = text.strip()
+    if session.private:  # a saved dictation is read by the nightly close: here it is just a message
+        with server.model_lock():
+            out = handle(got, session, forced)
+        if out and ui.settings["speak"]:
+            voice.speak(out)
+        return
     text, kind = got, voice.classify(got)
     rel = voice.save_dictation(text, kind)
     link = f"[[{rel[:-3]}]]"

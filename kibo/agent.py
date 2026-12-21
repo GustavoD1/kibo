@@ -191,6 +191,11 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     """Run one request on the local model. The UI decides how to show answer, sources and changes."""
     import time
     t0 = time.time()
+    blocked = False
+    if session.private:  # what it writes in the notes or the log reaches the nightly analyst, maybe an external AI
+        from .planner import READING
+        blocked = any(t not in READING for t in route.tools or [])
+        route.tools = [t for t in route.tools or [] if t in READING]
     server.ensure(choice.profile)
     # The 9B "thinks" for minutes on complex prompts; long reasoning is reserved for the foco model.
     quiet = {} if session.chat else {"prefs": False}
@@ -224,6 +229,8 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     if own:
         prompt_text += (f"\n\n(El owner te pide la skill «{route.skill}»: haz exactamente lo que dicen sus "
                         "instrucciones, aunque ya lo hicieras antes en esta conversación, y nada más.)")
+    if blocked:
+        prompt_text += "\n\n(En este chat no puedes escribir en sus notas: no digas que has guardado nada.)"
     prompt_text += lang.hint()
     before = _snapshot()
     server.touch(busy=True)

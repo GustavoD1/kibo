@@ -46,7 +46,7 @@ class Workspace:
     def resolve(self, rel: str, literal: bool = False) -> Path:
         """A path inside the folder, or Refused. Symlinks are resolved before the check. literal: a path Kibo
         itself stored (backups), taken as is."""
-        rel = (rel or ".").strip().strip("`'\"")
+        rel = rel if literal else (rel or ".").strip().strip("`'\"")
         head, _, rest = rel.replace("\\", "/").partition("/")
         if not literal and head == self.root.name and not (self.root / head).exists():
             rel = rest or "."  # «Documents/x.docx» inside ~/Documents means the folder itself (2026-12-03)

@@ -34,6 +34,14 @@ RULES = ("Normas: trabaja solo en esta carpeta; si hay pruebas, ejecútalas (`py
 _NAME = r"open\s?code"
 _EXPLICIT, _ANY = router.explicit_patterns(_NAME)
 _QUESTION = re.compile(r"^\W*¿\s*(qu[eé]|c[oó]mo|cu[aá]\w+|d[oó]nde|por qu[eé])\b", re.I)  # about OpenCode, not for it
+# «con OpenCode» alone is a mention («compara Cursor con OpenCode»): it takes an order to work on something
+_WITH = re.compile(r"(?:con|usando|v[ií]a)\b", re.I)
+_ORDER = re.compile(
+    r"^\W*(?:(?:oye|kibo|vale|ahora|venga|porfa|por favor|quiero que|necesito que|puedes)\b[\s,:]*)*(?:me\s+)?"
+    r"(?:arregl|corrig|corrij|haz\b|hac|hag|cre[aeé]|añad|agreg|cambi|modifi|refactori|reescrib|escrib|implement|program|"
+    r"complet|termin|acab|actuali|quit|elimin|borr|renombr|mejor|optimi|migr|prueb|prob|ejecut|document|limpi|"
+    r"resuelv|resolv|solucion)", re.I)
+_COMPARES = re.compile(r"\b(?:compar|diferenci|problema|frente a|versus|vs)", re.I)
 _VOCATIVE = re.compile(rf"^\s*(?:(?:oye\s+)?kibo[,:]?\s+)?(?:oye\s+)?{_NAME}\s*[,:]\s*", re.I)
 
 
@@ -70,6 +78,8 @@ def parse(text: str) -> str | None:
     m = _ANY.search(text)
     if not m or _QUESTION.match(text):
         return None
+    if _WITH.match(m.group(0)) and (not _ORDER.match(text) or _COMPARES.search(text)):
+        return None
     if re.fullmatch(r"\W*((oye\s+)?kibo\W*)?", text[:m.start()], re.I):  # «que lo haga opencode: …»
         return _capital(text[m.end():].strip(" ,:.")) or text
     return text
@@ -91,6 +101,7 @@ def sandbox_profile(w: Path, home: Path, model_port: int, own_port: int) -> str:
         f"(allow file-read* {sub(home / '.local/bin', home / '.local/share/uv', home / '.opencode/bin', w)})",
         "(allow file-read-metadata)", "(deny signal)", "(allow signal (target same-sandbox))",
         "(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)",
+        "(deny user-preference-read)", "(deny user-preference-write)",  # cfprefsd would do it outside the cage
         '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl") '
         '(literal "/usr/bin/security"))'])
 
@@ -267,6 +278,9 @@ def _differences(root: Path, obra: Path, manifest: dict[str, str]) -> list[tuple
     found.update({rel: None for rel in manifest if not os.path.lexists(obra / rel)})
     rels = [r for r in found if not _junk(r)]
     skip = _ignored(root, rels) if rels else set()
+    if left := sorted(skip & set(rels)):
+        ui.warn(f"OpenCode también tocó archivos que git ignora y no los propongo: {', '.join(left[:5])}"
+                + (f" y {len(left) - 5} más" if len(left) > 5 else ""))
     out: list[tuple[str, bytes | None]] = []
     for rel in sorted(r for r in rels if r not in skip):
         orig = root / rel
@@ -388,7 +402,7 @@ def flow(task: str, session, *, runner=None) -> str | None:
     staging.web = False
     for rel, data in changes:
         try:
-            staging.delete(rel) if data is None else staging.stage(rel, data)
+            staging.delete(rel, literal=True) if data is None else staging.stage(rel, data, literal=True)
         except core.Refused as exc:
             ui.warn(str(exc))
     proposed = list(staging.changes)
