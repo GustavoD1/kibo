@@ -23,6 +23,7 @@ STATUS = {"pending": "⏳ pendiente", "done": "✅ hecho", "rejected": "❌ no a
           "manual": "📋 briefing preparado para pegar a mano", "owner": "👤 te toca a ti"}
 STRENGTHS = {"claude-code": "código (escribir, depurar, tests, revisar), razonamiento largo, redacción cuidada",
              "codex-cli": "código", "gemini-cli": "contexto muy largo, segunda opinión",
+             "agy-cli": "contexto muy largo, segunda opinión",
              "manual": "segunda opinión; a mano: el dueño pega el briefing y trae la respuesta"}
 
 
