@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import Md from "./Markdown";
 import { api, apiBlob, ApiError } from "./api";
-import { Emblem } from "./Mark";
 import PlanCard from "./PlanCard";
 
 export type Msg = { role: string; text: string; files?: string[]; meta?: Record<string, any> };
@@ -84,7 +83,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   if (msg.role === "user") {
     return (
       <div className="msg user">
-        <div className="said">{msg.text}</div>
+        <div className={`said${msg.text.length > 280 ? " long" : ""}`}>{msg.text}</div>
         {!!msg.files?.length && <div className="files">{msg.files.map((f) => <Attachment key={f} chatId={chatId} name={f} />)}</div>}
       </div>
     );
@@ -97,11 +96,6 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
   const photo = typeof m.extra === "string" && /foto/i.test(m.extra);
   return (
     <div className="msg kibo">
-      <Emblem who={who} />
-      <div className="who">
-        <b>{who}</b>
-        {m.seconds > 0 && <span className="dim">{m.seconds.toFixed(1).replace(".", ",")} s{photo && ", con foto"}</span>}
-      </div>
       {m.plan && <PlanCard plan={m.plan} />}
       <div className="md"><Md text={msg.text} /></div>
       {(notes.length > 0 || links.length > 0) && (
@@ -116,6 +110,7 @@ export default function Message({ msg, chatId, index }: { msg: Msg; chatId: stri
         <div key={i} className={`after${l.type === "ok" ? "" : " err"}`}>{l.text}</div>
       ))}
       <div className="metaline">
+        <span>{[who, m.seconds > 0 && `${m.seconds.toFixed(1).replace(".", ",")} s`, photo && "con foto"].filter(Boolean).join(", ")}</span>
         <button onClick={() => navigator.clipboard.writeText(msg.text)}>Copiar</button>
         {index >= 0 && <ReadAloud chatId={chatId} index={index} />}
         {index > 0 && <>

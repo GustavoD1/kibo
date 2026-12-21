@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
-import { Emblem } from "./Mark";
 import { dropQuestion, saveSettings, useKibo } from "./store";
 
 export type LocalModel = { key: string; role: string; label: string; gb: number; downloaded: boolean; fits: boolean; missing_gb: number; loaded: boolean; note: string; desc: string };
@@ -25,22 +24,20 @@ const workerMissing = (t: Team) => {
   return t.worker.available ? (m ? missing(m) : "") : t.worker.reason;
 };
 
-/** «Ahora pueden trabajar X, Y y Z. Le falta memoria a W (1,3 GB).» */
+/** «Ahora pueden trabajar X, Y y Z.» */
 export function teamSentence(t: Team): string {
   const ready = [...t.models.filter(answers).map((m) => m.label), ...(t.apple.available ? ["Apple Intelligence"] : []),
     ...t.external.filter((e) => e.automatic && e.available).map((e) => e.label), ...(workerMissing(t) ? [] : [t.worker.label])];
-  const short = t.models.filter((m) => m.downloaded && !answers(m)).map((m) => `${m.label} (${num(m.missing_gb)}\u00a0GB)`);
-  const list = (xs: string[]) => new Intl.ListFormat("es", { type: "conjunction" }).format(xs);
-  return [ready.length ? `Ahora ${ready.length > 1 ? "pueden" : "puede"} trabajar ${list(ready)}.` : "Ahora mismo no hay ninguna IA disponible.", ...(short.length ? [`${short.length > 1 ? "Les" : "Le"} falta memoria a ${list(short)}.`] : [])].join(" ");
+  if (!ready.length) return "Ahora mismo no hay ninguna IA disponible.";
+  return `Ahora ${ready.length > 1 ? "pueden" : "puede"} trabajar ${new Intl.ListFormat("es", { type: "conjunction" }).format(ready)}.`;
 }
 
-function Row({ who, name, state, pick, verb = "Preguntar", children }: { who: string; name: string; state: string; pick?: () => void; verb?: string; children: ReactNode }) {
+function Row({ name, state, pick, verb = "Preguntar", children }: { name: string; state: string; pick?: () => void; verb?: string; children: ReactNode }) {
   return (
     <li>
-      <Emblem who={who} size={40} />
       <h3>{name}</h3>
       <p>{children}</p>
-      <span className="state">{state}</span>
+      <span className={`state${pick ? " ready" : ""}`}>{state}</span>
       {pick && <div className="acts"><button className="b" aria-label={`${verb} a ${name}`} onClick={pick}>{verb}</button></div>}
     </li>
   );
@@ -61,27 +58,27 @@ export default function TeamView() {
   const today = (e: External) => (e.calls_today ? `${e.calls_today} ${e.calls_today === 1 ? "consulta" : "consultas"} hoy, ${num(e.tokens_today / 1000)}k tokens` : "Sin consultas hoy");
   return (
     <main className="page">
-      <h1>Cuadrilla</h1>
-      <p className="lead">Las IAs que Kibo puede poner a trabajar. Él elige según la tarea y la memoria libre; tú puedes mandar a una en concreto.</p>
+      <h1>IAs</h1>
+      <p className="lead">Kibo elige según la tarea y la memoria libre{t && ` (${num(t.free_gb)}\u00a0GB ahora)`}. También puedes mandar a una en concreto.</p>
       {error && <p className="err" role="alert">{error}</p>}
       {t && (
         <>
           <h2>En este Mac</h2>
-          <ul className="rows team">
+          <ul className="rows">
             {t.models.map((m) => (
-              <Row key={m.key} who={m.label} name={m.label} state={missing(m) ? missing(m) + (answers(m) ? ": contestará más lento" : "") : m.loaded ? "Cargado" : "Listo"} pick={answers(m) ? pick(m.key) : undefined}>
+              <Row key={m.key} name={m.label} state={missing(m) ? missing(m) + (answers(m) ? ": contestará más lento" : "") : m.loaded ? "Cargado" : "Listo"} pick={answers(m) ? pick(m.key) : undefined}>
                 {cap(m.desc)}. Ocupa {num(m.gb)} GB.{m.note && ` ${m.note}`}
               </Row>
             ))}
-            {t.apple.available && <Row who="apple" name="Apple Intelligence" state="Listo" pick={pick("apple")}>Contesta al momento y sin gastar memoria. Respuestas cortas.</Row>}
-            <Row who="opencode" verb="Encargar" name={t.worker.label} state={workerMissing(t) || "Listo"} pick={workerMissing(t) ? undefined : pick(t.worker.key, "core")}>
+            {t.apple.available && <Row name="Apple Intelligence" state="Listo" pick={pick("apple")}>Contesta al momento y sin gastar memoria. Respuestas cortas.</Row>}
+            <Row verb="Encargar" name={t.worker.label} state={workerMissing(t) || "Listo"} pick={workerMissing(t) ? undefined : pick(t.worker.key, "core")}>
               Hace cambios en el código de una carpeta. Trabaja sobre una copia, sin internet y sin ver el resto del Mac; nada se escribe hasta que lo apruebas.{t.worker.model && ` Usa ${t.worker.model}.`}
             </Row>
           </ul>
           <h2>Fuera del Mac</h2>
-          <ul className="rows team">
+          <ul className="rows">
             {t.external.map((e) => (
-              <Row key={e.key} who={e.automatic ? e.label : "a mano"} name={e.label} state={!e.available ? "No está instalado" : e.automatic ? today(e) : "A mano"} pick={e.automatic && e.available ? pick(e.key) : undefined}>
+              <Row key={e.key} name={e.label} state={!e.available ? "No está instalado" : e.automatic ? today(e) : "A mano"} pick={e.automatic && e.available ? pick(e.key) : undefined}>
                 {e.automatic ? `Para lo más difícil. Kibo solo le pasa lo que hace falta.${e.plan ? ` Gasta de tu ${e.plan}.` : ""}` : "Kibo te prepara el texto y lo copia; tú lo pegas en su web."}
               </Row>
             ))}

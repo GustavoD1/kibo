@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import CoreView from "./CoreView";
 import Composer from "./Composer";
+import Find from "./Find";
+import NoteView from "./NoteView";
 import Sidebar from "./Sidebar";
 import ProjectsView from "./projects";
 import ProposalsView from "./ProposalsView";
@@ -12,7 +14,7 @@ import TopBar from "./TopBar";
 import UpdateBanner from "./UpdateBanner";
 import "./layout.css";
 
-const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { projects: ProjectsView, team: TeamView, skills: SkillsView, proposals: ProposalsView, settings: SettingsView };
+const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { projects: ProjectsView, team: TeamView, skills: SkillsView, proposals: ProposalsView, settings: SettingsView, note: NoteView };
 
 function Main() {
   const View = VIEWS[useKibo().state.view];
@@ -24,6 +26,12 @@ function Restarted() {
 }
 
 export default function App() {
+  const [find, setFind] = useState(false);
+  useEffect(() => { // ⌘K from anywhere
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.repeat && e.key.toLowerCase() === "k") { e.preventDefault(); if (!document.querySelector(".dlg")) setFind((f) => !f); } };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
   // Cancel the browser default on every view, so a stray drop never navigates away from the app.
   useEffect(() => {
     const stopNav = (e: Event) => e.preventDefault();
@@ -34,13 +42,14 @@ export default function App() {
   return (
     <KiboProvider>
       <div className="app">
-        <Sidebar />
+        <Sidebar onFind={() => setFind(true)} />
         <div className="main">
           <Restarted />
           <UpdateBanner />
           <TopBar />
           <Main />
         </div>
+        {find && <Find onClose={() => setFind(false)} />}
       </div>
     </KiboProvider>
   );

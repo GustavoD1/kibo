@@ -1,18 +1,17 @@
-/* The heading in the margin, its controls beside it. */
-.settings .card { display: grid; grid-template-columns: 170px minmax(0, 1fr); column-gap: 28px; }
+/* The heading on the left, its controls beside it. */
+.settings .card { display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 26px; }
 .settings .card > * { grid-column: 2; }
 .settings .card > h2 { grid-column: 1; grid-row: 1 / span 9; }
-.settings .seg { display: flex; flex-wrap: wrap; gap: 0; }
-.settings .seg button { border-right-width: 0; }
-.settings .seg button:last-child { border-right-width: 1px; }
-.settings .seg button.on { background: var(--go); border-color: var(--go); color: var(--on-go); font-weight: 600; }
+.settings .seg { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.settings .seg button { padding: 0; color: var(--dim); }
+.settings .seg button.on { color: var(--txt); font-weight: 600; }
 .settings .srow { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 0 0 14px; }
 .settings .srow:last-child { padding-bottom: 0; }
 .settings .card .hint { color: var(--dim); font-size: 13px; margin: 2px 0 0; }
-.settings .row2 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.settings .row2 { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .settings .card > button { justify-self: start; }
-.sw, .lib button.sw { position: relative; flex: none; width: 44px; height: 24px; padding: 0; border: 1px solid var(--edge); background: var(--sheet); }
-.sw span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--edge); transition: transform 0.12s; }
-.sw[aria-checked="true"], .lib button.sw[aria-checked="true"], .lib button.sw[aria-checked="true"]:hover { background: var(--go); border-color: var(--go); }
-.sw[aria-checked="true"] span { transform: translateX(20px); background: var(--on-go); }
-@container (max-width: 620px) { .settings .card { grid-template-columns: minmax(0, 1fr); } .settings .card > *, .settings .card > h2 { grid-column: 1; grid-row: auto; } }
+.sw, .lib button.sw { position: relative; flex: none; width: 36px; height: 21px; padding: 0; border: 1px solid var(--edge); border-radius: 11px; background: none; }
+.sw span { position: absolute; top: 3px; left: 3px; width: 13px; height: 13px; border-radius: 50%; background: var(--edge); transition: transform 0.12s; }
+.sw[aria-checked="true"], .lib button.sw[aria-checked="true"] { background: var(--go); border-color: var(--go); }
+.sw[aria-checked="true"] span { transform: translateX(15px); background: var(--on-go); }
+@container (max-width: 640px) { .settings .card { grid-template-columns: minmax(0, 1fr); } .settings .card > *, .settings .card > h2 { grid-column: 1; grid-row: auto; } }

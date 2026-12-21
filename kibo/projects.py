@@ -99,11 +99,14 @@ def _private_path(p: Path) -> bool:
     return any("privado" in part.lower() for part in (*p.parts, *p.resolve().parts))
 
 
-def load() -> list[Project]:
+def note_dirs() -> list[Path]:
     notes = SETTINGS.get("projects", {}).get("notes") or [str(VAULT / "wiki" / "projects")]
+    return [Path(d).expanduser() for d in ([notes] if isinstance(notes, str) else notes)]
+
+
+def load() -> list[Project]:
     out = []
-    for d in [notes] if isinstance(notes, str) else notes:
-        folder = Path(d).expanduser()
+    for folder in note_dirs():
         if _private_path(folder):
             continue
         try:

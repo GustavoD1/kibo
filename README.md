@@ -302,11 +302,14 @@ Without the app, `kibo serve` prints one JSON line (`{"port", "token", "version"
 
 What the interface has:
 
+- **Buscar (⌘K):** one box for pages, projects, chats (archived ones too) and the notes of your vault and your project
+  folders. What is not there goes to a new chat as a question, written but not sent. `privado/` is never searched.
 - **Hoy**, before you write: who can work right now, where you left each project, and the proposals waiting for you.
-- **Proyectos:** every project with its next step. «Retomar» asks where it was left; «Abrir carpeta» starts a Core
-  session in its folder.
-- **Cuadrilla:** the local models, Apple Intelligence, OpenCode and the external AIs: what each is for, whether it can
-  answer now (and how much memory is missing), and today's use. Each one wears its own emblem, also in the answers.
+- **Proyectos:** every project with its next step and what git has halfway (files without a commit, commits not pushed).
+  «Retomar» asks where it was left. The name opens its page: the note, its chats, and «Trabajar en la carpeta» (a Core
+  session), «Finder» and «Terminal».
+- **IAs:** the local models, Apple Intelligence, OpenCode and the external AIs: what each is for, whether it can
+  answer now (and how much memory is missing), and today's use.
 - **Chat:** answers with who gave them, time, sources and feedback; photos and files attached or dragged in;
   dictation; `/` opens the command menu; Parar stops a turn.
 - **Each chat's «⋯» menu:** Renombrar, Archivar (archived chats move to «Archivados», where you can bring them

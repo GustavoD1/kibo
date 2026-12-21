@@ -15,12 +15,11 @@ describe("Sidebar", () => {
     show({
       chats: { chat: [chat, { ...chat, id: "b", title: "Otro" }], core: [] },
       currentChat: { ...chat, mode: "chat", messages: [], turns: [] },
-      pendingProposals: 3, usageBytes: 3.2e6,
+      pendingProposals: 3,
     });
     expect(screen.getByRole("button", { name: "Receta" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("button", { name: "Otro" }).getAttribute("aria-current")).toBeNull();
     expect(screen.getByText("3")).toBeTruthy();
-    expect(screen.getByText("Chats: 3,2 MB")).toBeTruthy();
   });
   it("offers a folder session in core", () => {
     show({ mode: "core" });

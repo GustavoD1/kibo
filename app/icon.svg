@@ -1,11 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- The tile is the ninja's head: hood to the edges, the band tied right across. macOS proportions: 824 px tile, 100 px margin. -->
+  <!-- The tile is the ninja's head: the hood to the edges, the band tied across, two eyes. macOS proportions: 824 px tile. -->
   <clipPath id="t"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
   <g clip-path="url(#t)">
-    <rect x="100" y="100" width="824" height="824" fill="#143f58"/>
-    <rect x="100" y="318" width="824" height="142" fill="#d2402a"/>
-    <rect x="176" y="522" width="672" height="214" rx="107" fill="#edf3f6"/>
-    <rect x="290" y="594" width="164" height="70" rx="35" fill="#143f58"/>
-    <rect x="570" y="594" width="164" height="70" rx="35" fill="#143f58"/>
+    <rect x="100" y="100" width="824" height="824" fill="#3b4252"/>
+    <rect x="100" y="356" width="824" height="118" fill="#e5484d"/>
+    <rect x="318" y="584" width="128" height="56" rx="28" fill="#f4f6f2"/>
+    <rect x="578" y="584" width="128" height="56" rx="28" fill="#f4f6f2"/>
   </g>
 </svg>

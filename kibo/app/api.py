@@ -6,6 +6,7 @@ import asyncio
 import importlib.metadata
 import json
 import math
+import os
 import re
 import secrets
 import shutil
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -26,7 +28,7 @@ from .. import config, core, delegate, executors, memory, npu, projects, skills,
 from .. import version as kibo_version
 from .. import server as model_server
 from ..planner import TOOL_DESC
-from . import chats, library, update
+from . import chats, find, library, update
 from .runner import Busy, Runner
 
 WEB = Path(__file__).parent / "web"
@@ -51,6 +53,10 @@ class SkillSwitch(BaseModel):
 class SkillText(BaseModel):
     text: str
     filename: str = ""
+
+
+class OpenProject(BaseModel):
+    where: str
 
 
 class Message(BaseModel):
@@ -133,6 +139,28 @@ def ask_save_path(name: str) -> Path | None:
     if "-128" in r.stderr:  # «Cancelar»
         return None
     raise OSError(r.stderr.strip() or "osascript falló")
+
+
+def git_state(folder: Path) -> dict | None:
+    """Branch, changed or untracked files and commits not pushed; None if git fails or takes too long."""
+    cmd = ["git", "-c", "core.fsmonitor=false", "-C", str(folder), "status", "--porcelain=v2", "--branch"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=5,
+                           env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode:
+        return None
+    lines = r.stdout.splitlines()
+    head = dict(line[2:].split(" ", 1) for line in lines if line.startswith("# "))
+    ab = head.get("branch.ab")  # absent without an upstream
+    return {"branch": head.get("branch.head", ""), "changed": sum(not line.startswith("# ") for line in lines),
+            "unpushed": int(ab.split()[0]) if ab else None}
+
+
+def project_folder(p: projects.Project) -> Path | None:
+    ok = p.folder and p.folder.is_dir() and not projects._private_path(p.folder)
+    return p.folder if ok else None
 
 
 def create_app(token: str, runner: Runner | None = None) -> FastAPI:
@@ -226,8 +254,39 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.get("/projects")
     def project_list():
         return [{"slug": p.slug, "title": p.title, "status": p.status, "updated": p.updated, "summary": p.summary,
-                 "next": p.next, "folder": str(p.folder) if p.folder and p.folder.is_dir() else None,
-                 "private": p.private} for p in projects.load()]
+                 "next": p.next, "folder": str(f) if (f := project_folder(p)) else None,
+                 "private": p.private, "note": find.note_id(p.path)} for p in projects.load()]
+
+    @api.get("/projects/git")
+    def project_git():
+        folders = {p.slug: f for p in projects.load()
+                   if p.status != "done" and (f := project_folder(p)) and (f / ".git").exists()}
+        unique = list(set(folders.values()))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            states = dict(zip(unique, pool.map(git_state, unique)))
+        return {slug: states[f] for slug, f in folders.items() if states[f]}
+
+    @api.post("/projects/{slug}/open")
+    def open_project(slug: str, b: OpenProject):
+        if b.where not in ("finder", "terminal"):
+            raise ValueError("where: finder o terminal")
+        folder = next((project_folder(p) for p in projects.load() if p.slug == slug), None)
+        if not folder:
+            raise KeyError(slug)
+        if sys.platform != "darwin":
+            raise ValueError("Abrir carpetas desde Kibo solo funciona en macOS")
+        app_args = ["-a", "Terminal"] if b.where == "terminal" else []
+        if subprocess.run(["open", *app_args, str(folder)], check=False).returncode:
+            raise ValueError("No he podido abrir la carpeta")
+        return {"ok": True}
+
+    @api.get("/search")
+    def search(q: str = ""):
+        return find.search(q)
+
+    @api.get("/note")
+    def note(id: str):
+        return find.note(id)
 
     @api.get("/commands")
     def commands(folder: int = 0):
