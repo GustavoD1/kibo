@@ -4,6 +4,7 @@ Kinds:
   claude-code   Claude Code CLI (`claude -p`), JSON output with real token usage. Optional web search.
   codex-cli     OpenAI Codex CLI (`codex exec`), read-only sandbox, plain text.
   gemini-cli    Google Gemini CLI (`gemini -p`), plain text.
+  agy-cli       Gemini through Antigravity's CLI (`agy -p`), JSON output; macOS only, inside sandbox-exec.
   manual        No CLI (ChatGPT, Gemini or Claude on the web, a free plan…): Kibo shows the prompt and copies it;
                 the owner pastes it and can drop the answer in raw/inbox/.
 
@@ -13,6 +14,7 @@ Every executor runs in an empty temporary folder: it never sees the vault, only 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -22,8 +24,8 @@ from pathlib import Path
 
 from .config import SETTINGS
 
-KINDS = ("claude-code", "codex-cli", "gemini-cli", "manual")
-BINARIES = {"claude-code": "claude", "codex-cli": "codex", "gemini-cli": "gemini"}
+KINDS = ("claude-code", "codex-cli", "gemini-cli", "agy-cli", "manual")
+BINARIES = {"claude-code": "claude", "codex-cli": "codex", "gemini-cli": "gemini", "agy-cli": "agy"}
 
 DEFAULTS = {
     "claude": {"kind": "claude-code", "label": "Claude", "aliases": ["claude"]},
@@ -41,6 +43,7 @@ class Executor:
     web: bool = True           # may search the web when the question needs current information
     enabled: bool = True
     plan: str = ""             # shown to the owner, e.g. "plan Pro"
+    model: str = ""            # agy-cli only: --model
 
     @property
     def automatic(self) -> bool:
@@ -88,7 +91,8 @@ def load() -> dict[str, Executor]:
             continue
         out[name] = Executor(name, cfg["kind"], cfg.get("label", name.capitalize()),
                              [a.lower() for a in cfg.get("aliases", [name])], cfg.get("command", ""),
-                             bool(cfg.get("web", True)), bool(cfg.get("enabled", True)), cfg.get("plan", ""))
+                             bool(cfg.get("web", True)), bool(cfg.get("enabled", True)), cfg.get("plan", ""),
+                             cfg.get("model", ""))
     return out
 
 
@@ -141,6 +145,8 @@ def run(ex: Executor, prompt: str, *, web: bool = False, max_turns: int = 1, tim
     system = system or (WEB_SYSTEM if web else SYSTEM)
     t0 = time.time()
     with tempfile.TemporaryDirectory() as tmp:
+        if ex.kind == "agy-cli":
+            return _agy(ex, binary, prompt, timeout, system, str(Path(tmp).resolve()))
         if ex.kind == "claude-code":
             return _claude(binary, prompt, web, max_turns, timeout, system, tmp)
         if ex.kind == "codex-cli":
@@ -157,6 +163,52 @@ def run(ex: Executor, prompt: str, *, web: bool = False, max_turns: int = 1, tim
         raise RuntimeError((proc.stderr or proc.stdout).strip()[-300:] or f"{ex.label} failed")
     est = (len(prompt) + len(system) + len(text)) // 4
     return text, Usage(est, len(text) // 4, 0.0, ex.label, time.time() - t0, estimated=True)
+
+
+AGY_NOTE = ("Contesta directamente en este mensaje: no crees planes ni archivos ni pidas aprobación.")
+
+
+def sb_path(path: str | Path) -> str:
+    """A resolved path as a quoted string of a sandbox-exec profile."""
+    return '"' + str(Path(path).resolve()).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def agy_profile(tmp: str) -> str:
+    """agy is an agent with tools: it may not read the owner's files, write outside its own state or open apps."""
+    home = Path.home()
+    sub = lambda *paths: " ".join(f"(subpath {sb_path(p)})" for p in paths)  # noqa: E731
+    return "\n".join([
+        "(version 1)", "(allow default)",
+        f"(deny file-read* {sub(home, '/Volumes', '/Users/Shared')})",
+        f"(allow file-read* {sub(home / '.gemini', home / '.local/bin', home / 'Library/Keychains')} "
+        f"(literal {sb_path(home)}) {sub(tmp)})",
+        "(allow file-read-metadata)",
+        f"(deny file-write* {sub(home)})",
+        f"(allow file-write* {sub(home / '.gemini')})",
+        '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))'])
+
+
+def _agy(ex: Executor, binary: str, prompt: str, timeout: int, system: str, tmp: str) -> tuple[str, Usage]:
+    sandbox = shutil.which("sandbox-exec")
+    if not sandbox:
+        raise RuntimeError(f"{ex.label} solo se ejecuta encerrado y aquí no hay sandbox-exec (macOS): no lo envío")
+    argv = [sandbox, "-p", agy_profile(tmp), binary, "-p", f"{system} {AGY_NOTE}\n\n{prompt}", "--no-server",
+            "--disable-slash-commands", "--output-format", "json", *(["--model", ex.model] if ex.model else [])]
+    t0 = time.time()
+    proc = subprocess.run(argv, cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    data: dict = {}
+    for m in re.finditer(r"\{", proc.stdout):  # a «warning: …» line may come first
+        try:
+            data = json.JSONDecoder().raw_decode(proc.stdout, m.start())[0]
+            break
+        except json.JSONDecodeError:
+            continue
+    text = str(data.get("response") or "").strip()
+    if proc.returncode != 0 or data.get("status") != "SUCCESS" or not text:
+        raise RuntimeError((proc.stderr or proc.stdout).strip()[-300:] or f"{ex.label} failed")
+    u = data.get("usage") or {}
+    return text, Usage(int(u.get("total_tokens") or 0), int(u.get("output_tokens") or 0), 0.0, ex.model or ex.label,
+                       time.time() - t0, estimated=False)
 
 
 def _claude(binary: str, prompt: str, web: bool, max_turns: int, timeout: int, system: str,

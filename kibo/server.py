@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import threading
@@ -39,16 +40,26 @@ def downloaded(model: str) -> bool:
     """The model's files are on this Mac (models load offline: one that is not here cannot start)."""
     from pathlib import Path
 
+    if model.endswith(".gguf"):
+        return Path(model).expanduser().is_file()
     from huggingface_hub import try_to_load_from_cache
     return Path(model).expanduser().is_dir() or isinstance(try_to_load_from_cache(model, "config.json"), str)
 
 
-def _ready() -> bool:
-    try:
-        urllib.request.urlopen(BASE_URL + "/models", timeout=2)
+def _ready(gguf: bool = False) -> bool:
+    try:  # llama-server answers 503 on /health while it loads
+        urllib.request.urlopen(f"http://{HOST}:{PORT}/health" if gguf else BASE_URL + "/models", timeout=2)
         return True
     except Exception:
         return False
+
+
+def _llama_server() -> str:
+    found = shutil.which("llama-server") or next(
+        (p for p in ("/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server") if os.path.exists(p)), None)
+    if not found:
+        raise RuntimeError("falta llama-server: brew install llama.cpp")
+    return found
 
 
 _lock_guard = threading.Lock()
@@ -167,15 +178,22 @@ def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None
     """Make sure the server is up with this profile's model, restarting it to free the old one.
     vision=True serves the same model with mlx_vlm.server (image turns) on the same port: never two models."""
     kind = "vision" if vision else "text"
-    name = "mlx_vlm.server" if vision else "mlx_lm.server"
+    gguf = not vision and profile.engine == "gguf"
+    name = "llama-server" if gguf else "mlx_vlm.server" if vision else "mlx_lm.server"
+    probe = (True,) if gguf else ()
     cur = current()
-    if cur and cur["model"] == profile.model and cur.get("kind", "text") == kind and _ready():
+    if cur and cur["model"] == profile.model and cur.get("kind", "text") == kind and _ready(*probe):
         return
+    binary = _llama_server() if gguf else ""  # before stopping the model that is loaded
     stop()
     STATE_DIR.mkdir(exist_ok=True)
     # 8-bit KV cache past 2K tokens (about half the context memory) where the model supports it.
     kv = ["--kv-bits", str(profile.kv_bits), "--quantized-kv-start", "2048"] if profile.kv_bits else []
-    if vision:
+    if gguf:
+        argv = [binary, "-m", os.path.expanduser(profile.model), "--host", HOST, "--port", str(PORT),
+                "-c", str(profile.context), "-ngl", "99", "--jinja", "-np", "1", "-fa", "on",
+                "-ctk", "q8_0", "-ctv", "q8_0"]
+    elif vision:
         argv = [str(PYTHON), "-m", "mlx_vlm.server", "--model", profile.model, "--host", HOST, "--port", str(PORT),
                 *kv]
     else:
@@ -195,7 +213,7 @@ def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None
     while time.time() - start < timeout:
         if proc.poll() is not None:
             raise RuntimeError(f"{name} exited; see {LOG}")
-        if _ready():
+        if _ready(*probe):
             return
         time.sleep(0.5)
     raise TimeoutError(f"{name} did not start in time")

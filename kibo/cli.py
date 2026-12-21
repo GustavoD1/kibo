@@ -39,13 +39,13 @@ def detect_executors() -> str:
     """[executors] for kibo.toml: the AI CLIs installed on this machine + one manual web chat."""
     found = [("claude", "claude-code", "Claude", '["claude"]'),
              ("codex", "codex-cli", "Codex", '["codex", "chatgpt", "chat gpt", "gpt"]'),
-             ("gemini", "gemini-cli", "Gemini", '["gemini"]')]
-    out = ["# External AIs. kind: claude-code | codex-cli | gemini-cli (automatic, need their CLI installed and",
+             ("gemini", "agy-cli" if shutil.which("agy") else "gemini-cli", "Gemini", '["gemini"]')]
+    out = ["# External AIs. kind: claude-code | codex-cli | gemini-cli | agy-cli (automatic, need their CLI and",
            "# logged in) or manual (Kibo shows the prompt and copies it; you paste it in the web chat).",
            "# 'pídele a <alias> que…' or '@<name>' sends a request to one of them."]
     have_chatgpt_cli = False
     for name, kind, label, aliases in found:
-        installed = shutil.which(name) is not None
+        installed = shutil.which("agy" if kind == "agy-cli" else name) is not None
         have_chatgpt_cli |= installed and name == "codex"
         out += [f"[executors.{name}]", f'kind = "{kind}"', f'label = "{label}"', f"aliases = {aliases}",
                 f"enabled = {'true' if installed else 'false'}", 'plan = ""   # e.g. "plan Pro", shown with the usage', ""]
@@ -58,7 +58,7 @@ def detect_executors() -> str:
 def settings_toml(lang: str) -> str:
     from .models import toml_for, total_ram_gb
     ram = total_ram_gb()
-    default_ex = next((n for n in ("claude", "codex", "gemini") if shutil.which(n)), "")
+    default_ex = next((n for n in ("claude", "codex", "gemini") if shutil.which(n) or n == "gemini" and shutil.which("agy")), "")
     return "\n".join([
         f"# Kibo settings for this vault. Written by `kibo init` for a Mac with {ram:.0f} GB of RAM.",
         "# Edit freely; Kibo reads it on every start. Model sizes: see kibo/models.py in the engine.",
@@ -234,6 +234,10 @@ def setup(args: list[str]) -> int:
         os.environ["HF_HUB_OFFLINE"] = "0"
         from huggingface_hub import snapshot_download
         for p in PROFILES.values():
+            if p.engine == "gguf":
+                missing = "" if Path(p.model).expanduser().is_file() else f" (no encuentro {p.model})"
+                _say(f"{p.label}: archivo local, no se descarga{missing}")
+                continue
             _say(f"Descargando {p.label} ({p.model}, ~{p.est_gb:g} GB en memoria)…")
             snapshot_download(p.model)
         _say("Descargando el modelo de búsqueda semántica (EmbeddingGemma)…")

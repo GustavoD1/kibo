@@ -21,7 +21,7 @@ The executors themselves are configured in `kibo.toml` (`[executors.<name>]`, se
 | _example_ `claude` | Claude Code CLI | Deep reasoning, long analysis, writing, code review, hard planning | Subscription with usage windows | Automatic: `claude -p` from an empty folder, never inside the vault | 1 call per task; `daily_limit` per day | edit |
 | _example_ `chatgpt` | ChatGPT on the web (no CLI) | Second opinion | Subscription, used by the owner | Manual: Kibo shows the briefing and copies it; the owner pastes the answer into `raw/inbox/` | Only when the owner asks | edit |
 
-Supported kinds in `kibo.toml`: `claude-code`, `codex-cli`, `gemini-cli` (automatic) and `manual` (any web chat).
+Supported kinds in `kibo.toml`: `claude-code`, `codex-cli`, `gemini-cli`, `agy-cli` (automatic) and `manual` (any web chat).
 
 Nightly analyst: `delegation.nightly_analyst` in `kibo.toml` names an automatic executor that analyses the day at the nightly close (recap, lessons, skill candidates), or `local` for the on-device recap only. Setting it is a standing approval: write the date and the owner's words here when you enable it.
 
