@@ -1,4 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import "./core.css";
 
 const FOCUSABLE = "input, textarea, select, button:not([disabled]), [role=tab]";
@@ -21,12 +22,12 @@ export default function Dialog({ title, onClose, wide, children }: { title: stri
     if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
-  return (
+  // outside the page: its column width must not reach the scrim
+  return createPortal(
     <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={box} className={`dlg${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="dlg-t" tabIndex={-1} onKeyDown={keys}>
         <h2 id="dlg-t">{title}</h2>
         {children}
       </div>
-    </div>
-  );
+    </div>, document.body);
 }

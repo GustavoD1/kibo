@@ -1,4 +1,6 @@
 import threading
+import time
+from dataclasses import replace
 
 import pytest
 
@@ -6,6 +8,7 @@ from kibo import __main__ as main
 from kibo import server, ui
 from kibo.app import chats
 from kibo.app.runner import Busy, Runner
+from kibo.config import PROFILES
 
 
 @pytest.fixture
@@ -466,20 +469,21 @@ def test_voice_streams_the_meter_and_finish_reaches_record(env, monkeypatch):
     runner, events, wait = env
     got = {}
 
-    def record(path, out=None, on_tick=None, finish=None):
+    def hear(status, out, on_tick, finish, on_text):
         for i in range(5):
             on_tick(0.5, i > 2, i * 0.2)
+        on_text("ho")
         runner.finish_voice()
         got["finish"] = finish.is_set()
-        return 1.0, True
-    monkeypatch.setattr(voice, "record", record)
-    monkeypatch.setattr(voice, "transcribe", lambda p: "hola")
+        return "hola"
+    monkeypatch.setattr(voice, "hear", hear)
     chat = mkchat()
     runner.voice(chat.id)
     wait()
     levels = [e for e in events if e["type"] == "voice_level"]
     assert got["finish"] and len(levels) >= 2 and levels[-1]["spoke"] is True
-    assert [e["text"] for e in events if e["type"] == "voice_text"] == ["hola"]
+    assert [(e["type"], e["text"]) for e in events if e["type"] in ("voice_partial", "voice_text")] == [
+        ("voice_partial", "ho"), ("voice_text", "hola")]
 
 
 def test_an_empty_message_starts_no_turn(env):
@@ -648,3 +652,54 @@ def test_parar_never_stops_the_model_of_another_running_kibo(env, monkeypatch):
     gate.set()
     wait()
     assert stopped == []
+
+
+def test_the_answer_shows_while_it_is_written_and_stop_keeps_it(env, monkeypatch):
+    # 2026-12-22: every answer appeared whole at the end; stopping one threw away what was already written
+    runner, events, wait = env
+
+    def run_line(text, session, folder, confirm=None):
+        ui.partial("Un LLM es")
+        time.sleep(0.06)
+        ui.partial("Un LLM es un modelo")
+        runner.sink._cancelled = True
+        raise KeyboardInterrupt
+    fake(monkeypatch, run_line)
+    chat = mkchat()
+    runner.submit(chat.id, "¿Qué es un LLM?", [])
+    wait()
+    assert [e["text"] for e in events if e["type"] == "partial"] == ["Un LLM es", "Un LLM es un modelo"]
+    last = chats.load(chat.id)
+    assert last.messages[-1]["text"] == "Un LLM es un modelo" and last.messages[-1]["meta"] == {"stopped": True}
+    assert last.turns == [["¿Qué es un LLM?", "Un LLM es un modelo"]]  # «continúa» knows where it was
+
+
+def test_typing_gets_the_model_ready_once_and_only_if_kibo_answers(env, monkeypatch):
+    from kibo.app import runner as mod
+    runner, _, _ = env
+    warmed = []
+    monkeypatch.setattr(mod.server, "current", lambda: None)
+    monkeypatch.setattr(mod.agent, "warm", lambda p, folder="": (warmed.append((p.name, folder)), time.sleep(0.2)))
+    monkeypatch.setattr(mod.agent, "choose_profile", lambda r, f: mod.agent.Choice(PROFILES["diario"], 20.0))
+    monkeypatch.setitem(ui.settings, "model", "apple")
+    runner.warm()
+    monkeypatch.setitem(ui.settings, "model", "auto")
+    runner.warm()
+    runner.warm()  # still at it
+    runner._warming.join()
+    monkeypatch.setattr(mod.agent, "choose_profile", lambda r, f: mod.agent.Choice(PROFILES["diario"], 2.0, "poca RAM"))
+    runner.warm()
+    assert warmed == [("diario", "")]
+    # a Core chat has its own model, and its folder's instructions to read: once per folder
+    code = replace(PROFILES["diario"], name="code")
+    monkeypatch.setattr(mod.core, "pick_profile", lambda: (code, ""))
+    chat = chats.new("core")
+    chat.folder = str(chats.ROOT)
+    chats.save(chat)
+    runner.warm(chat.id)
+    runner._warming.join()
+    monkeypatch.setattr(mod.server, "current", lambda: {"pid": 7, "model": code.model})
+    runner.warm(chat.id)
+    runner._warming.join()
+    runner.warm(chat.id)
+    assert warmed[1:] == [("code", chat.folder)] * 2

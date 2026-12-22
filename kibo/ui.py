@@ -34,9 +34,11 @@ SKIN = "#e8c39e"
 MARK = "▸"
 from .config import PROFILES  # noqa: E402
 from .executors import EXECUTORS  # noqa: E402
+from . import worker  # noqa: E402
 
 MODEL_LABEL = {"npu": "Apple Intelligence · Neural Engine", **{p.name: p.label for p in PROFILES.values()},
-               **{e.name: e.label for e in EXECUTORS.values()}, "kibo": "Kibo"}
+               **{e.name: e.label for e in EXECUTORS.values()}, "kibo": "Kibo",
+               "opencode": "OpenCode"}
 COMMANDS = {
     "/voz": "hablar en vez de escribir (atajo: Ctrl+R)",
     "/estado": "memoria libre y qué modelo está cargado",
@@ -81,6 +83,9 @@ for _e in EXECUTORS.values():
     if _e.automatic and _e.enabled:
         MODELS[_e.name] = (_e.label, "en la nube, para lo más difícil" + (f"; gasta de tu {_e.plan}" if _e.plan else ""))
         MODEL_FORCE[_e.name] = _e.name
+if worker.available()[0]:
+    MODELS["opencode"] = ("OpenCode", "hace la obra en la carpeta abierta, encerrado en una copia")
+    MODEL_FORCE["opencode"] = "opencode"
 
 
 def human(path: str) -> str:
@@ -321,6 +326,18 @@ def info(msg: str) -> None:
     console.print(f"  [dim]{msg}[/]")
 
 
+_noted: set[str] = set()
+
+
+def note_once(note: str) -> None:
+    """2026-12-10: «solo 2.2 GB libres» came out on every question and every plan step. The same warning (ignoring
+    its numbers) is shown once per run; a different one shows."""
+    key = re.sub(r"\d+(\.\d+)?", "#", note)
+    if key not in _noted:
+        _noted.add(key)
+        info(note)
+
+
 def warn(msg: str) -> None:
     if _sink is not None:
         return _sink.warn(msg)
@@ -373,6 +390,17 @@ def clear() -> None:
 
 def interactive() -> bool:
     return _sink is not None or sys.stdin.isatty()
+
+
+def streams() -> bool:
+    """Somebody is watching this answer being written: the app, and not a plan step whose answer is kept apart."""
+    return _sink is not None and _kept is None and hasattr(_sink, "partial")
+
+
+def partial(text: str) -> None:
+    """The answer so far (all of it, not the last words). The terminal prints it whole at the end."""
+    if streams():
+        _sink.partial(text)
 
 
 def check_cancel() -> None:

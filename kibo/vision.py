@@ -18,7 +18,7 @@ MAX_SIDE = 1024        # longest side sent to the model: bounds memory and time
 
 def pick_profile() -> tuple[Profile, str]:
     """The largest configured Qwen3.5 that fits in free RAM with an image, else the smallest with a note."""
-    found = sorted((p for p in PROFILES.values() if "qwen3.5" in p.model.lower()), key=lambda p: -p.est_gb)
+    found = sorted((p for p in PROFILES.values() if p.engine == "mlx" and "qwen3.5" in p.model.lower()), key=lambda p: -p.est_gb)
     if not found:
         raise RuntimeError("No tengo configurado un modelo Qwen3.5 para entender fotos.")
     cands = [dataclasses.replace(p, est_gb=p.est_gb + VISION_EXTRA_GB) for p in found]
@@ -90,6 +90,11 @@ def stays_on_photo(text: str, session: agent.Session) -> bool:
 
 
 def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
+    with delegate.private(session.private):
+        return _answer(text, images, session)
+
+
+def _answer(text: str, images: list[Path], session: agent.Session) -> str | None:
     """One turn about photos: no tools, no file changes; chat history plus notes and web as text."""
     from pydantic_ai import BinaryContent
     t0 = time.time()
@@ -103,6 +108,8 @@ def answer(text: str, images: list[Path], session: agent.Session) -> str | None:
     trace = ["foto · sin herramientas"]
     ctx = None
     why = router.wants_web(text) if delegate.web_enabled() else ""
+    if delegate.private_chat and router.wants_web(text):
+        ui.info(delegate.NO_WEB)
     if why:
         with ui.thinking("Buscando en internet…"):
             q0, a0 = session.turns[-1] if session.turns else ("", "")

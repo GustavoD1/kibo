@@ -1,26 +1,59 @@
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #232836; --side: #1c202b; --surface: #2b3140; --bubble: #3b4252;
-  --line: #2c3241; --line2: #3a4153;
-  --txt: #e7e9ef; --soft: #c9cdd8; --dim: #8f98ac;
-  --jade: #4fd1a5; --jade-ink: #2f6b58; --on-jade: #10201a; --red: #e5484d; --red-text: #ff8a8f;
-}
+/* «La cinta»: values and rules in docs/design-system.md; theme.contrast.test.ts checks every pair. */
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f6f2; --side: #e7ebe4; --surface: #ffffff; --bubble: #ffffff;
-  --line: #d6ddd2; --line2: #cfd6cb;
-  --txt: #1f2430; --soft: #2e3442; --dim: #5f6775;
-  --jade: #17795a; --jade-ink: #9cc9b6; --on-jade: #ffffff; --red: #c8373c; --red-text: #c8373c;
+  --bg: #f4f6f2; --sheet: #ffffff; --patch: #ebeee9;
+  --txt: #232836; --soft: #3b4252; --dim: #5a6271;
+  --line: #dbdfd9; --edge: #858c98;
+  --link: #17795a; --go: #17795a; --on-go: #ffffff;
+  --band: #c8373c; --tie: #e5484d;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #232836; --sheet: #2b3142; --patch: #2f3547;
+  --txt: #eceff4; --soft: #c9ced9; --dim: #a3abba;
+  --line: #3b4252; --edge: #7f889a;
+  --link: #4fd1a5; --go: #4fd1a5; --on-go: #1b2029;
+  --band: #ff8a8f; --tie: #e5484d;
 }
 
+:root { --gut: max(24px, min(40px, 5cqi), calc((100cqi - 760px) / 2)); } /* one centred column, the same on every page */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body {
-  background: var(--bg); color: var(--txt);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+body { background: var(--bg); color: var(--txt); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.45; cursor: default; }
+.icon { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon .k { stroke: var(--knot, currentColor); }
+
+/* A button that is only its icon. */
+.ib { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); }
+.ib:hover:not(:disabled) { background: var(--patch); color: var(--txt); }
+.ib[aria-pressed="true"] { color: var(--link); }
+
+/* Kibo's face. The band is still, or ties itself while it works. */
+.face { flex: none; color: var(--txt); }
+.face .band { stroke-dasharray: 1; }
+.face.on .band { animation: tie 1.6s cubic-bezier(0.6, 0, 0.3, 1) infinite; }
+@keyframes tie { 0% { stroke-dashoffset: 1; } 45%, 65% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -1; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+
+/* A button is its word, in jade. Only the main action of the moment is filled. */
+.b, .lnk, .dlg button, .lib button, .opts button, .fb button {
+  border: 0; background: none; color: var(--link); padding: 4px 0; font-weight: 500; text-align: left;
 }
-.icon { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-:focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+.b:hover:not(:disabled), .lnk:hover:not(:disabled), .dlg button:hover:not(:disabled), .lib button:hover:not(:disabled),
+.opts button:hover:not(:disabled), .fb button:hover:not(:disabled) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.b.go, .dlg button.go, .lib button.go, .opts button.on, .banner button.go { background: var(--go); color: var(--on-go); padding: 5px 14px; border-radius: 6px; }
+.b.go:hover:not(:disabled), .dlg button.go:hover:not(:disabled), .lib button.go:hover:not(:disabled), .opts button.on:hover:not(:disabled), .banner button.go:hover:not(:disabled) { text-decoration: none; filter: brightness(1.08); }
+.lib button.danger, .dlg button.danger { color: var(--txt); font-weight: 600; }
+
+/* Errors: said with words, on a quiet patch. Red is only for what is happening now. */
+.err { color: var(--txt); font-size: 14px; background: var(--patch); border-radius: 6px; padding: 7px 12px; margin: 0; }
+.dim, .hint { color: var(--dim); font-size: 13px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

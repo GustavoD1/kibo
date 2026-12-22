@@ -188,3 +188,18 @@ def test_only_the_last_step_makes_a_document_and_only_if_asked(monkeypatch):
     seen.clear()
     chat.run_plan(plan, chat.agent.Session())
     assert seen == [False, True]
+
+
+def test_steps_that_ask_the_owner_are_dropped_and_deps_renumbered():
+    """2026-12-10: Kibo cannot ask the owner during a plan; the local planner kept adding such steps."""
+    p = plans.normalize(_plan(_step("Recopilar los datos del dueño"), _step("Diseñar la rutina", deps=[1]),
+                              _step("Entregar la rutina completa", deps=[2]), goal="una rutina de gimnasio"),
+                        external=False)
+    assert [s.title for s in p.steps] == ["Diseñar la rutina", "Entregar la rutina completa"]
+    assert [s.depends_on for s in p.steps] == [[], [1]]
+
+
+def test_last_step_is_never_dropped():
+    p = plans.normalize(_plan(_step("Diseñar la rutina"), _step("Pedir al dueño que elija la rutina", deps=[1]),
+                              goal="una rutina"), external=False)
+    assert len(p.steps) == 2

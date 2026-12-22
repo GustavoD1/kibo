@@ -1,6 +1,6 @@
-"""Voice input (phase 3): microphone → WhisperKit on the Apple Neural Engine → Kibo.
+"""Voice input (phase 3): microphone → macOS's own recognizer (WhisperKit when it is missing) → Kibo.
 
-- Speech-to-text runs on the NPU (Core ML), leaving the GPU and its memory to the LLM.
+- Speech-to-text runs on the Neural Engine, leaving the GPU and its memory to the LLM.
 - Every dictation is saved once to raw/dictations/ (immutable afterwards) and logged in today's diary.
 - "Nota/apunta/anota …" → only saved (ingested at night). Anything else → handled as a request.
 - Audio is deleted after transcription; only the text is kept.
@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
+import queue
 import re
 import subprocess
 import sys
@@ -16,6 +19,7 @@ import threading
 import wave
 from pathlib import Path
 
+from . import ui
 from .config import TOOLS_DIR, STATE_DIR, VAULT
 
 sys.path.insert(0, str(TOOLS_DIR))
@@ -60,9 +64,72 @@ def _debug(line: str) -> None:
         pass
 
 
-def record(path: Path, out=sys.stdout, on_tick=None, finish: threading.Event | None = None) -> tuple[float, bool]:
+class Live:
+    """The macOS recognizer (native/afm --listen) fed while the owner speaks. 2026-12-22: WhisperKit needed more
+    than 110 s the first time after a macOS update and showed nothing meanwhile; this one answers in ~0.1 s."""
+
+    def __init__(self, on_text=None):
+        from .config import LANGUAGE, SETTINGS
+        from .npu import AFM
+        self.text, self._ok, self._on_text = "", False, on_text
+        self._audio: queue.SimpleQueue = queue.SimpleQueue()  # the microphone's callback must never wait on a pipe
+        lang = (SETTINGS.get("voice", {}) or {}).get("language", "auto")
+        try:
+            self._proc = subprocess.Popen([str(AFM), "--listen", LANGUAGE if lang == "auto" else lang],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            self._proc = None
+            return
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
+        threading.Thread(target=self._write, daemon=True).start()
+
+    def feed(self, pcm: bytes) -> None:
+        self._audio.put(pcm)
+
+    def _write(self) -> None:
+        try:
+            while pcm := self._audio.get():
+                self._proc.stdin.write(pcm)
+                self._proc.stdin.flush()
+        except OSError:  # it left (no recognizer for this language): the recording goes on for WhisperKit
+            pass
+        finally:
+            with contextlib.suppress(OSError):
+                self._proc.stdin.close()
+
+    def _read(self) -> None:
+        for line in self._proc.stdout:
+            try:
+                got = json.loads(line)
+                self._ok = self._ok or got.get("end") is True
+                text = got.get("text")
+            except (ValueError, AttributeError):  # an older helper answers something else: not a recognizer
+                return
+            if text is not None and text != self.text:
+                self.text = text
+                if self._on_text:
+                    self._on_text(text)
+
+    def close(self, timeout: float = 5) -> str | None:
+        """The final text once the microphone is closed; None when this Mac could not do it."""
+        if self._proc is None:
+            return None
+        self._audio.put(b"")
+        self._reader.join(timeout)
+        try:
+            self._proc.wait(1 if self._ok else 0)
+        except subprocess.TimeoutExpired:
+            self._proc.kill()
+            self._proc.wait()
+        return self.text.strip() if self._ok else None
+
+
+def record(path: Path, out=sys.stdout, on_tick=None, finish: threading.Event | None = None,
+           live: Live | None = None) -> tuple[float, bool]:
     """Record until Enter, ~1.8 s of silence after speaking, or Ctrl+C, with a live level meter.
     The app passes `on_tick(level 0-1, spoke, seconds)` for its own meter and `finish` (its «pulsa otra vez» = Enter).
+    `live` gets the audio as it comes; words it recognizes count as speech, however low the voice.
 
     The threshold adapts to the room: the first 0.3 s set the noise floor. The meter shows the level relative
     to that threshold (green = voice). A select() loop watches for Enter, so the terminal never hangs.
@@ -79,6 +146,8 @@ def record(path: Path, out=sys.stdout, on_tick=None, finish: threading.Event | N
 
     def cb(indata, frames, t, status):  # noqa: ARG001
         chunks.append(indata.copy())
+        if live:
+            live.feed(chunks[-1].tobytes())
         levels.append(float(np.sqrt(np.mean(indata.astype(np.float32) ** 2))))  # RMS
 
     opened: dict = {}
@@ -119,6 +188,7 @@ def record(path: Path, out=sys.stdout, on_tick=None, finish: threading.Event | N
     threshold = threshold_for(floor)
     start, seen, voiced, spoke, last_voice, hist, peak = time.time(), len(levels), 0, False, None, [], 0.0
     bars = "▁▂▃▄▅▆▇█"
+    words = ""
     try:
         while True:
             time.sleep(0.08)
@@ -132,6 +202,8 @@ def record(path: Path, out=sys.stdout, on_tick=None, finish: threading.Event | N
                 last_voice = now_
                 if voiced >= VOICED_TICKS:
                     spoke = True
+            if live and live.text != words:
+                words, last_voice, spoke = live.text, now_, True
             ratio = lvl / threshold if threshold else 0
             bar = bars[min(len(bars) - 1, int(ratio * 3))]
             hist = (hist + [f"\033[32m{bar}\033[0m" if ratio >= 1 else f"\033[2m{bar}\033[0m"])[-16:]
@@ -202,6 +274,26 @@ def transcribe(path: Path, language: str | None = None) -> str:
     return text if any(c.isalnum() for c in text) else ""  # silence comes back as «.» or «…»
 
 
+def hear(status, out=sys.stdout, on_tick=None, finish: threading.Event | None = None, on_text=None) -> str:
+    """Record and transcribe: "" when nothing was said. `status(text)` shows what it is doing if that takes a while."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wav, live = Path(tmp) / "kibo.wav", Live(on_text)
+        text = None
+        try:
+            secs, spoke = record(wav, out, on_tick, finish, live)
+        finally:
+            text = live.close()
+        if text is not None:
+            _debug(f"live chars={len(text)}")
+            return text
+        if secs < 0.5 or not spoke:  # Whisper invents words from silence ("Te amo.", "Gracias.")
+            return ""
+        ui.check_cancel()  # record() may swallow the interrupt, and this can take minutes
+        with status("Transcribiendo… (la primera vez puede tardar un par de minutos)"):
+            text = transcribe(wav)
+        return "" if is_hallucination(text) else text
+
+
 def save_dictation(text: str, kind: str) -> str:
     """Write the transcript once to raw/dictations/ (the voice tool's folder; immutable afterwards)."""
     if find_secret(text):
@@ -211,7 +303,7 @@ def save_dictation(text: str, kind: str) -> str:
     path = VAULT / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"---\ntype: dictation\nkind: {kind}\ncreated: {ts.isoformat(timespec='seconds')}\n"
-                    f"source: voice (whisperkit {WK_MODEL})\n---\n\n{text.strip()}\n", encoding="utf-8")
+                    f"source: voice\n---\n\n{text.strip()}\n", encoding="utf-8")
     return rel
 
 
@@ -386,18 +478,6 @@ def classify(text: str) -> str:
     return "note" if NOTE_RE.match(text) else "request"
 
 
-def capture(status=None) -> str | None:
-    """Record + transcribe + save. Returns (text, kind, saved path) or None if nothing was said."""
-    with tempfile.TemporaryDirectory() as tmp:
-        wav = Path(tmp) / "kibo.wav"
-        secs, spoke = record(wav)
-        if secs < 0.5 or not spoke:  # Whisper invents words from silence ("Te amo.", "Gracias.")
-            return None
-        if status:
-            with status("Transcribiendo en el Neural Engine…"):
-                text = transcribe(wav)
-        else:
-            text = transcribe(wav)
-    if not text or is_hallucination(text):
-        return None
-    return text
+def capture(status) -> str | None:
+    """A dictation in the terminal: what was said, or None."""
+    return hear(status) or None

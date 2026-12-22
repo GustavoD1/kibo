@@ -8,13 +8,14 @@ import logging
 import os
 import signal
 import subprocess
-import tempfile
 import threading
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 from .. import agent, core, server, ui
+from ..config import PROFILES
+from ..router import DEFAULT_SKILL, Route
 from . import chats
 from .sink import AppSink
 
@@ -47,10 +48,18 @@ class Runner:
         self._interruptible = False
         self._sessions: dict[str, tuple[agent.Session, object]] = {}
         self._finish = threading.Event()
+        self._partial = ""  # the answer being written: what Parar leaves in the chat
+        self._warming: threading.Thread | None = None
+        self._read: tuple = ()  # (server's pid, folder) whose instructions the model has already read
         self._reading: tuple[str, int] | None = None  # the answer the speaker icon is reading
 
     def _record(self, ev: dict) -> None:
-        self._events.append(ev)
+        if ev["type"] == "partial":
+            self._partial = ev["text"]
+        else:
+            if ev["type"] == "answer":
+                self._partial = ""
+            self._events.append(ev)
         self._emit(ev)
 
     def answer(self, qid: str, value: str) -> bool:
@@ -96,12 +105,39 @@ class Runner:
                 raise Busy("Kibo está ocupado con otro turno")
             if pre:
                 pre()  # saved under the same lock as the Busy check: two submits can't both get through
-            self._events = []
+            self._events, self._partial = [], ""
             self.sink.begin(tid)  # before the thread exists, so a stop() right after submit is never undone
             self._running = {"id": tid, "chat": chat.id if chat else chat_id}
             self._thread = threading.Thread(target=self._worker, args=(tid, target, chat), daemon=True)
             self._thread.start()
         return tid
+
+    def warm(self, chat_id: str = "") -> None:
+        """The owner started typing: load the model now, not when they press Enter. Nothing if it is ready, a turn
+        runs, the memory is short or somebody else answers. A Core chat has its own model and instructions to read."""
+        chat = chats.load(chat_id) if chat_id else None
+        folder = chat.folder if chat and chat.mode == "core" else ""
+        busy = self._thread is not None or (self._warming is not None and self._warming.is_alive())
+        forced = ui.MODEL_FORCE.get(ui.settings["model"])
+        cur = server.current() or {}
+        if busy or (cur and not folder) or (forced and forced not in PROFILES):
+            return
+        if folder and not forced:
+            profile, note = core.pick_profile()
+        else:
+            choice = agent.choose_profile(Route(DEFAULT_SKILL, "routine", False, []), forced)
+            profile, note = choice.profile, choice.note
+        if note or (cur and (cur["model"] != profile.model or self._read == (cur["pid"], folder))):
+            return
+
+        def go():
+            try:
+                agent.warm(profile, folder)
+            except Exception as exc:  # noqa: BLE001  the turn loads it itself, and says what is wrong if it fails
+                log.info("could not get ready early: %s", exc)
+            self._read = ((server.current() or {}).get("pid"), folder)
+        self._warming = threading.Thread(target=go, daemon=True)
+        self._warming.start()
 
     def submit(self, chat_id: str, text: str, files: list[str]) -> str:
         if not text.strip() and not files:
@@ -198,6 +234,9 @@ class Runner:
             e["text"] if e["type"] in TEXT_EVENTS else e["body"] for e in ev if e["type"] in TEXT_EVENTS | {"panel"})
         del chat.messages[base:]
         meta = dict(answers[-1]) if answers else {}
+        if not answers and self._partial and self.sink._cancelled:  # Parar: what it had written stays, for both
+            reply, meta = self._partial, {"stopped": True}
+            self._sessions[chat.id][0].remember(chat.messages[base - 1]["text"], reply)
         if answers:  # what happened after the answer (the edits' result) must survive the reload
             tail = ev[max(i for i, e in enumerate(ev) if e["type"] == "answer") + 1:]
             meta["after"] = [{"type": e["type"], "text": e["text"]} for e in tail if e["type"] in ("ok", "warn", "error")]
@@ -209,26 +248,29 @@ class Runner:
         made = [n for n in made if (chats.ROOT / "files" / chat.id / n).is_file()]  # a document made in the chat
         chat.messages.append({"role": "kibo", "text": reply, "files": made, "meta": meta})
         chat.turns = [list(t) for t in self._sessions[chat.id][0].turns]
+        session = self._sessions[chat.id][0]
+        session.private = chat.private = chat.private or session.private  # /nuevo forgets, but the messages stay
         chats.save(chat)
+        if chat.mode == "core":
+            self._read = ((server.current() or {}).get("pid"), chat.folder)
         return reply if answers else ""
 
     def _listen(self, tid: str) -> None:
         from .. import voice
-        with tempfile.TemporaryDirectory() as d:
-            wav = Path(d) / "voz.wav"
-            last = [0.0]
+        last = [0.0]
 
-            def tick(level, spoke, secs):  # the terminal's meter, as events (about 6 a second)
-                if secs - last[0] >= 0.15:
-                    last[0] = secs
-                    self._emit({"type": "voice_level", "turn": tid, "level": round(level, 2), "spoke": spoke})
-            try:
-                voice.record(wav, out=io.StringIO(), on_tick=tick, finish=self._finish)
-            except voice.MicError as exc:  # the owner's words, not «Algo falló»
-                ui.warn(str(exc))
-                return
-            self.sink.check_cancel()  # record() may swallow the interrupt
-            text = voice.transcribe(wav)
+        def tick(level, spoke, secs):  # the terminal's meter, as events (about 6 a second)
+            if secs - last[0] >= 0.15:
+                last[0] = secs
+                self._emit({"type": "voice_level", "turn": tid, "level": round(level, 2), "spoke": spoke})
+        self._emit({"type": "voice_level", "turn": tid, "level": 0, "spoke": False})  # it listens: not «Pensando…»
+        try:
+            text = voice.hear(ui.thinking, io.StringIO(), tick, self._finish,
+                              lambda words: self._emit({"type": "voice_partial", "turn": tid, "text": words}))
+        except voice.MicError as exc:  # the owner's words, not «Algo falló»
+            ui.warn(str(exc))
+            return
+        self.sink.check_cancel()  # record() may swallow the interrupt
         self._emit({"type": "voice_text", "turn": tid, "text": text})
 
     def _attachments(self, chat_id: str, files: list[str]) -> tuple[str, list[Path]]:
@@ -267,7 +309,8 @@ class Runner:
         files_dir = chats.ROOT / "files" / chat.id if chat.mode == "chat" else None
         m = chat.messages
         log = [(a["text"], b["text"]) for a, b in zip(m, m[1:]) if a.get("role") == "user" and b.get("role") == "kibo"]
-        session = agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log, files_dir=files_dir)
+        session = agent.Session(turns=[tuple(t) for t in chat.turns], folder=folder, log=log, files_dir=files_dir,
+                                private=chat.private)
         # reopened after a restart: the chat's last document is still there for «el word de arriba»
         prior = m[:-1] if m and m[-1].get("role") == "user" else m  # not this turn's own message: _turn reads it
         last = next((x["files"] for x in reversed(prior) if x.get("role") == "user" and x.get("files")), [])

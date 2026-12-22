@@ -34,7 +34,7 @@ def test_log_keeps_whole_answers():
     long = "x" * (agent.TURN_CHARS * 2)
     for i in range(agent.TURNS + 2):
         s.remember(f"q{i}", long)
-    assert len(s.turns) == agent.TURNS and len(s.log) == agent.TURNS + 2 and s.log[0] == ("q0", long)
+    assert s.turns and sum(len(a) for _, a in s.turns) <= agent.HISTORY_MAX and len(s.log) == agent.TURNS + 2 and s.log[0] == ("q0", long)
 
 
 def test_save_writes_raw_once_and_a_cited_draft(monkeypatch, clean):

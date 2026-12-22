@@ -9,15 +9,14 @@ import sys
 from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, capture_run_messages
-from pydantic_ai.mcp import MCPToolset, StdioTransport
-from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.messages import PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta, ToolCallPart
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from . import lang, memory, prompt, server, trajectory
+from . import lang, memory, prompt, server, trajectory, ui
 from .config import (TOOLS_DIR, BASE_URL, DEFAULT_PROFILE, PROFILES, PYTHON,
                      SAFETY_GB, VAULT, Profile)
-from .router import Route
+from .router import DEFAULT_SKILL, Route
 
 sys.path.insert(0, str(TOOLS_DIR))
 from vaultlib import today_str  # noqa: E402
@@ -40,19 +39,23 @@ def choose_profile(route: Route, forced: str | None = None) -> Choice:
     prof = PROFILES[wanted]
     daily = PROFILES[DEFAULT_PROFILE]
     if wanted != DEFAULT_PROFILE and not server.downloaded(prof.model):
-        return Choice(daily, usable, f"{prof.label} no está descargado: uso {daily.label}. "
-                                     "Descárgalo con «kibo setup --descargar».")
+        why = (f"no encuentro el archivo {prof.model} de {prof.label}: uso {daily.label}." if prof.engine == "gguf"
+               else f"{prof.label} no está descargado: uso {daily.label}. Descárgalo con «kibo setup --descargar».")
+        return Choice(daily, usable, why)
     if usable >= prof.est_gb + SAFETY_GB:
         return Choice(prof, usable)
+    missing = f" (faltan {prof.est_gb + SAFETY_GB - usable:.1f} GB)".replace(".", ",") if forced else ""
     if wanted != DEFAULT_PROFILE:
-        return Choice(daily, usable, f"RAM libre {usable:.1f} GB < {prof.est_gb + SAFETY_GB:.1f} GB que pide "
-                                     f"'{wanted}': uso '{daily.name}'. Cierra apps para usar '{wanted}'.")
-    return Choice(daily, usable, f"Aviso: solo {usable:.1f} GB libres; el modelo diario puede ir lento.")
+        short = f"{prof.est_gb + SAFETY_GB - usable:.1f}".replace(".", ",")
+        return Choice(daily, usable, f"{prof.label} lo haría mejor, pero faltan {short} GB de memoria: lo hace "
+                                     f"{daily.label}. Cierra apps si quieres usarlo.")
+    return Choice(daily, usable, f"Aviso: solo {usable:.1f} GB libres; el modelo diario puede ir lento.{missing}")
 
 
 TURNS = 6            # conversation memory: last turns, whichever model answered them
 TURN_CHARS = 4000    # an answer longer than this is kept by its start and end
 HISTORY_CHARS = 12000
+HISTORY_MAX = 18000  # the history grows up to here, then it is cut back to HISTORY_CHARS and TURNS
 FOLLOW_UP = re.compile(r"\b(es[eoa]s?|est[eoa]?s?|aquel(la|lo)?|lo anterior|lo de antes|antes|arriba|se lo|se la|"
                        r"el prompt|la respuesta|de d[oó]nde|has sacado|has dicho|me has dado|tu fuente|"
                        r"tu respuesta|lo que me (has|diste)|el mismo|la misma|otra vez|contin[uú]a|sigue|"
@@ -84,6 +87,10 @@ class Session:
     doc_folder: object = None         # core.Folder over files_dir, kept so «bórralo» / «cámbialo» reach it
     docs: str = ""                    # the documents last attached in the app's chat, apart from the owner's words
     docs_at: int = -1                 # len(log) when they were attached: that turn is about them
+    chat: bool = True                 # False for the nightly close: no chat preferences in its prompt
+    sent: dict = field(default_factory=dict)    # turn → what the model really got (question + hints), see messages()
+    asked: tuple = ()                 # (question, what is being sent) of the turn under way
+    private: bool = False             # holds project notes: nothing of this chat leaves the Mac (delegate.private)
 
     def about_docs(self, text: str) -> bool:
         """This turn is about the attached document: the turn it came with, a follow-up, or one that names it."""
@@ -91,7 +98,15 @@ class Session:
 
     def remember(self, question: str, answer: str | None) -> None:
         if answer:
-            self.turns = (self.turns + [(question.strip(), _clip(answer.strip(), TURN_CHARS))])[-TURNS:]
+            turn = (question.strip(), _clip(answer.strip(), TURN_CHARS))
+            self.turns = self.turns + [turn]
+            if self.asked[:1] == turn[:1]:
+                self.sent[turn] = self.asked[1]
+            self.asked = ()
+            # Cut several at once, never one per turn: while the start stays the same the model does not read it again
+            if len(self.turns) > 2 * TURNS or sum(len(q) + len(a) for q, a in self.turns) > HISTORY_MAX:
+                self.turns = self.recent()[-TURNS:]
+                self.sent = {t: self.sent[t] for t in map(tuple, self.turns) if t in self.sent}
             self.log.append((question.strip(), answer.strip()))
 
     def recent(self, chars: int = HISTORY_CHARS) -> list[tuple[str, str]]:
@@ -109,8 +124,9 @@ class Session:
     def messages(self) -> list:
         from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
         msgs: list = []
-        for q, a in self.recent():
-            msgs += [ModelRequest(parts=[UserPromptPart(content=q)]), ModelResponse(parts=[TextPart(content=a)])]
+        for q, a in self.recent(HISTORY_MAX):  # word for word as it was sent: the server reuses what it already read
+            msgs += [ModelRequest(parts=[UserPromptPart(content=self.sent.get((q, a), q))]),
+                     ModelResponse(parts=[TextPart(content=a)])]
         return msgs
 
     def follow_up(self, text: str) -> bool:
@@ -118,23 +134,62 @@ class Session:
         return bool(self.turns) and (bool(FOLLOW_UP.search(text) or AND_THEN.match(text)) or len(text.split()) <= 4)
 
 
-def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None = None) -> Agent:
+def _agent(profile: Profile, skill: str, thinking: bool, tools: list[str] | None = None,
+           prefs: bool = True) -> Agent:
     model = OpenAIChatModel(profile.model, provider=OpenAIProvider(base_url=BASE_URL, api_key="local"))
-    toolset = MCPToolset(StdioTransport(command=str(PYTHON), args=[str(TOOLS_DIR / "mcp_server.py")],
-                                        cwd=str(VAULT), env=dict(os.environ)), max_retries=4)
-    if tools is not None and not tools:  # pure answer: notes were retrieved up front, nothing to call
-        toolset = None
-    elif tools:  # only the tools this skill needs: shorter prompt, fewer wrong picks
+    toolset = None
+    if tools is None or tools:  # [] = pure answer: notes were retrieved up front, nothing to call
+        from pydantic_ai.mcp import MCPToolset, StdioTransport  # 0.3 s to import: not at start-up
+        toolset = MCPToolset(StdioTransport(command=str(PYTHON), args=[str(TOOLS_DIR / "mcp_server.py")],
+                                            cwd=str(VAULT), env=dict(os.environ)), max_retries=4)
+    if tools:  # only the tools this skill needs: shorter prompt, fewer wrong picks
         allow = set(tools)
         toolset = toolset.filtered(lambda ctx, td: td.name in allow)
     return Agent(
         model,
-        instructions=prompt.build(skill, today_str()),
+        instructions=prompt.build(skill, today_str(), prefs),
         toolsets=[toolset] if toolset else [],
         retries=4,
         model_settings={"temperature": 0.3, "max_tokens": 12288 if thinking else 4096,  # reasoning needs room
                         "extra_body": {"chat_template_kwargs": {"enable_thinking": thinking}}},
     )
+
+
+async def show_live(ctx, events) -> None:  # noqa: ARG001
+    """pydantic-ai event handler: the answer on screen as the model writes it."""
+    text = ""
+    async for ev in events:
+        if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
+            text = ev.part.content
+        elif isinstance(ev, PartDeltaEvent) and isinstance(ev.delta, TextPartDelta):
+            text += ev.delta.content_delta
+        else:
+            continue
+        if text.strip():
+            ui.partial(text)
+
+
+def warm(profile: Profile, folder: str = "") -> None:
+    """Get ready while the owner is still typing: the model in memory with its instructions read, and the notes index.
+    2026-12-22: the first answer after opening Kibo took 6.7 s, 5 of them on this. In a folder (Core), 17 s: 1 to load
+    the model and 16 to read 4,100 tokens of instructions, tools and the folder's file list."""
+    import index
+
+    from . import npu
+    with server.model_lock(wait=False):
+        server.ensure(profile, early=True)
+        if folder:
+            from pydantic_ai.usage import UsageLimits
+
+            from . import core
+            ws = core.open_folder(folder)
+            core.Folder(ws, ws.overview()).agent_for(profile).run_sync(
+                "hola", model_settings={"max_tokens": 1}, usage_limits=UsageLimits(request_limit=1))
+            return
+        index.build()
+        index.query("hola")  # loads the search model
+        npu.is_complex("hola")  # the first call to the Apple model is slow too
+        _agent(profile, DEFAULT_SKILL, False, tools=[]).run_sync("hola", model_settings={"max_tokens": 1})
 
 
 KNOWLEDGE = ("wiki/", "raw/inbox/", "raw/clips/", "raw/research/")  # not dictations, diary or proposals
@@ -186,12 +241,18 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     """Run one request on the local model. The UI decides how to show answer, sources and changes."""
     import time
     t0 = time.time()
+    blocked = False
+    if session.private:  # what it writes in the notes or the log reaches the nightly analyst, maybe an external AI
+        from .planner import READING
+        blocked = any(t not in READING for t in route.tools or [])
+        route.tools = [t for t in route.tools or [] if t in READING]
     server.ensure(choice.profile)
     # The 9B "thinks" for minutes on complex prompts; long reasoning is reserved for the foco model.
+    quiet = {} if session.chat else {"prefs": False}
     agent = _agent(choice.profile, route.skill,
                    thinking=route.think or (route.weight == "complex" and choice.profile.name == "foco"),
-                   tools=route.tools)
-    instructions = prompt.build(route.skill, today_str())
+                   tools=route.tools, **quiet)
+    instructions = prompt.build(route.skill, today_str(), session.chat)
     meta = dict(request=request, profile=choice.profile.name, model=choice.profile.model, skill=route.skill,
                 weight=route.weight, instructions=instructions, tools=route.tools)
     from .skills import dynamic
@@ -218,30 +279,39 @@ def run(request: str, route: Route, choice: Choice, session: Session) -> RunResu
     if own:
         prompt_text += (f"\n\n(El owner te pide la skill «{route.skill}»: haz exactamente lo que dicen sus "
                         "instrucciones, aunque ya lo hicieras antes en esta conversación, y nada más.)")
+    if blocked:
+        prompt_text += "\n\n(En este chat no puedes escribir en sus notas: no digas que has guardado nada.)"
     prompt_text += lang.hint()
+    session.asked = ()
+    if route.skill == DEFAULT_SKILL and not (route.web or route.no_web or route.no_vault or route.docs or blocked) \
+            and len(prompt_text) - len(request) < 600:  # short hints; notes and pages do not stay in the history
+        session.asked = (request.strip(), prompt_text)
     before = _snapshot()
     server.touch(busy=True)
     with capture_run_messages() as captured:
         try:
             try:
-                result = agent.run_sync(prompt_text, message_history=session.messages() or None)
+                live = {"event_stream_handler": show_live} if route.tools == [] and ui.streams() else {}
+                result = agent.run_sync(prompt_text, message_history=session.messages() or None, **live)
             except Exception as exc:
                 if not TOOLS_EXHAUSTED.search(str(exc)) or route.tools == []:
                     raise
                 # 2026-12-06: «Tool 'read_note' exceeded max retries count of 4» ended the reply. The tools
                 # gave up, not the question: answer once more without them, with what the prompt already has.
-                result = _agent(choice.profile, route.skill, thinking=False, tools=[]).run_sync(
+                result = _agent(choice.profile, route.skill, thinking=False, tools=[], **quiet).run_sync(
                     prompt_text + "\n\n(Las herramientas han fallado: responde con lo que ya tienes, sin llamarlas.)",
                     message_history=session.messages() or None)
         except Exception as exc:
             server.touch(busy=False)  # report what really happened before failing
             changes = _diff(before, _snapshot())
-            trajectory.record(**meta, messages=list(captured), answer=None, changes=changes, error=str(exc)[:500])
+            if not session.private:
+                trajectory.record(**meta, messages=list(captured), answer=None, changes=changes, error=str(exc)[:500])
             err = RuntimeError(str(exc))
             err.changes = changes  # type: ignore[attr-defined]
             raise err from exc
     changes = _diff(before, _snapshot())
-    trajectory.record(**meta, messages=result.all_messages(), answer=result.output, changes=changes)
+    if not session.private:
+        trajectory.record(**meta, messages=result.all_messages(), answer=result.output, changes=changes)
     server.touch(busy=False)
     tools = [p.tool_name for m in result.new_messages() for p in getattr(m, "parts", [])
              if isinstance(p, ToolCallPart)]
@@ -288,8 +358,14 @@ def bad_links(text: str) -> list[str]:
                    if not m.group(1).strip().startswith(("http://", "https://")) and not _link_exists(m.group(1))})
 
 
+PRIVATE_LOG = "[privado] chat con notas de proyectos"
+
+
 def log(request: str, action: str, tools: list[str], outcome: str = "ok", delegated_to: str = "",
         tokens_est: int = 0, proposal: str = "") -> None:
+    from .delegate import private_chat
+    if private_chat:  # the log goes to the nightly analyst, which may be an external AI
+        request, action, proposal = PRIVATE_LOG, "A turn in a chat with project notes", ""
     args = [sys.executable, str(TOOLS_DIR / "log_action.py"), "add", "--request", request[:200],
             "--action", action[:300], "--outcome", outcome]
     if tools:

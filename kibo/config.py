@@ -37,7 +37,7 @@ SETTINGS = _load()
 @dataclass(frozen=True)
 class Profile:
     name: str            # role: diario | foco | code
-    model: str           # Hugging Face repo of an MLX model
+    model: str           # Hugging Face repo of an MLX model, or the path of a .gguf file (llama-server)
     est_gb: float        # peak memory while answering
     context: int
     description: str
@@ -45,6 +45,11 @@ class Profile:
     label: str = ""
     alias: str = ""      # '@alias' picks it for one message
     idle_minutes: int = 10
+    note: str = ""       # shown with the model in the team view
+
+    @property
+    def engine(self) -> str:
+        return "gguf" if self.model.endswith(".gguf") else "mlx"
 
 
 DESCRIPTIONS = {"diario": "Routine tasks: search, summaries, tagging, short drafts.",
@@ -60,10 +65,10 @@ _DEFAULT_MODELS = {
 
 def _profiles() -> dict[str, Profile]:
     models = {k: v for k, v in SETTINGS.get("models", {}).items() if isinstance(v, dict)} or _DEFAULT_MODELS
-    return {role: Profile(role, m["model"], float(m.get("gb", 6)), int(m.get("context", 8192)),
+    return {role: Profile(role, m["model"], float(m.get("gb", 6)), int(m.get("context", 32768 if m["model"].endswith(".gguf") else 8192)),
                           DESCRIPTIONS.get(role, m.get("description", "")), m.get("kv_bits"),
                           m.get("label") or m["model"].rsplit("/", 1)[-1], m.get("alias", role),
-                          int(m.get("idle_minutes", 10)))
+                          int(m.get("idle_minutes", 10)), m.get("note", ""))
             for role, m in models.items()}
 
 
