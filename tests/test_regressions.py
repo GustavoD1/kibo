@@ -880,7 +880,7 @@ def _doc_turns(monkeypatch):
     monkeypatch.setattr(npu, "needs_web", lambda q: True)  # the worst case: the sentence alone looks current
     monkeypatch.setattr(npu, "beyond_doc", lambda q: False)
     monkeypatch.setattr(npu, "answer_from_vault", lambda q: pytest.fail("the Apple model has not seen the document"))
-    monkeypatch.setattr(chat.planner, "plan", lambda q: None)
+    monkeypatch.setattr(chat.planner, "is_complex", lambda q: False)
     monkeypatch.setattr(chat.server, "ensure", lambda p: None)
     monkeypatch.setattr(chat.delegate, "should_escalate", lambda *a: False)
     monkeypatch.setattr(agent, "log", lambda *a, **k: None)
@@ -1084,3 +1084,20 @@ def test_beyond_doc_majority_vote(monkeypatch):
 def test_web_prompt_forbids_vague_figures():
     from kibo import web
     assert "sin fuente" in web.NO_MADE_UP and "[n]" in web.NO_MADE_UP
+
+
+def test_the_history_repeats_what_was_sent_and_is_not_cut_every_turn():
+    """2026-12-22: each follow-up made the model read the whole conversation again (1.9 s before the first word on
+    the sixth): the hints under a question were missing from the history, so nothing it had read could be reused."""
+    s = agent.Session()
+    s.asked = ("¿y eso?", "¿y eso?\n\n(Sigue la conversación.)")
+    s.remember("¿y eso?", "Esto.")
+    s.remember("¿y eso?", "Lo otro.")  # asked again, answered by another model: the first one stays as it was
+    assert s.messages()[0].parts[0].content.endswith("(Sigue la conversación.)")
+    assert s.messages()[2].parts[0].content == "¿y eso?"
+    starts = []
+    for i in range(40):
+        s.remember(f"pregunta {i}", "x" * 1500)
+        starts.append(s.messages()[0].parts[0].content)
+        assert sum(len(q) + len(a) for q, a in s.turns) <= agent.HISTORY_MAX
+    assert sum(a != b for a, b in zip(starts, starts[1:])) <= 8

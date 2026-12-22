@@ -1,11 +1,12 @@
-/* A conversation reads like notes: what you asked is the heading, the answer goes under it. */
+/* What you say goes on the right, on a patch; Kibo answers on the left, with its face. */
 .thread { flex: 1; min-height: 0; overflow-y: auto; }
-.col { max-width: 800px; padding: 36px 40px 44px; display: flex; flex-direction: column; gap: 14px; }
-.msg { font-size: 15px; line-height: 1.62; }
-.msg > * { max-width: 70ch; }
-.msg.user:not(:first-child) { margin-top: 26px; }
-.said { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
-.said.long { font-weight: 400; color: var(--soft); border-left: 2px solid var(--line); padding-left: 14px; }
+.col { padding: 32px var(--gut) 40px; display: flex; flex-direction: column; gap: 16px; }
+.msg { position: relative; font-size: 15px; line-height: 1.62; }
+.msg.user:not(:first-child) { margin-top: 4px; }
+.msg.user { align-self: flex-end; max-width: min(82%, 60ch); display: flex; flex-direction: column; align-items: flex-end; }
+.said { background: var(--patch); border-radius: 18px 18px 5px 18px; padding: 9px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.kibo, .now { position: relative; padding-left: 40px; }
+.msg.kibo > .face, .now .face { position: absolute; left: 0; top: -1px; }
 .files { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 8px; }
 .thumb { max-width: 240px; max-height: 180px; border-radius: 6px; }
 .fchip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; color: var(--soft); }
@@ -30,18 +31,18 @@
 .srcs { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 10px; font-size: 13px; color: var(--dim); }
 .msg .err, .live .err { margin-top: 8px; width: fit-content; }
 .after { font-size: 14px; color: var(--soft); margin-top: 8px; }
-.metaline { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 8px; font-size: 13px; color: var(--dim); }
-.metaline button { border: 0; background: none; color: var(--dim); padding: 0; opacity: 0; }
-.msg:hover .metaline button, .msg:focus-within .metaline button, .msg:nth-last-child(1 of .msg) .metaline button { opacity: 1; }
-@media (hover: none) { .metaline button { opacity: 1; } }
-.metaline button:hover, .metaline button[aria-pressed="true"] { color: var(--link); }
+.metaline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 6px 0 0 -7px; font-size: 13px; color: var(--dim); }
+.metaline span:last-child { margin-left: 8px; }
+.metaline { opacity: 0; }
+.msg:hover .metaline, .msg:focus-within .metaline, .msg:nth-last-child(1 of .msg) .metaline, .metaline:has(.err) { opacity: 1; }
+@media (hover: none) { .metaline { opacity: 1; } }
 .fb { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 8px; }
 .fb input, .qcard input { flex: 1; min-width: 12rem; background: none; border: 0; border-bottom: 1px solid var(--edge); padding: 5px 0; }
 
 .live { display: flex; flex-direction: column; gap: 12px; }
-.live:empty { display: none; }
-.live > * { max-width: 70ch; }
-.ln, .now { color: var(--soft); }
+.live > :not(.msg):not(.st) { margin-left: 40px; }
+.live:has(.now) .msg .band { animation: none; } /* one face ties its band at a time */
+.ln, .now { color: var(--soft); font-size: 15px; }
 .qcard p { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
 .opts { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; color: var(--dim); margin-bottom: 14px; }
@@ -67,8 +68,7 @@
 .plan li.done .pi { color: var(--link); }
 
 /* Hoy, projects, AIs and notes: the name on the left, what matters beside it. */
-.page { flex: 1; min-height: 0; overflow-y: auto; padding: 44px 40px 56px; }
-.page > * { max-width: 720px; }
+.page { flex: 1; min-height: 0; overflow-y: auto; padding: 44px var(--gut) 56px; }
 .page h1:not(.md *), .lib h1:not(.md *) { font-size: 26px; font-weight: 400; line-height: 1.25; letter-spacing: -0.015em; margin: 0 0 6px; }
 .page .lead { font-size: 15px; color: var(--dim); margin: 0 0 30px; max-width: 62ch; }
 .page h2:not(.md *) { font-size: 13px; font-weight: 400; color: var(--dim); margin: 36px 0 4px; }
@@ -87,7 +87,6 @@
 .note .acts { margin: 14px 0 34px; }
 .note .md { font-size: 15px; line-height: 1.62; max-width: 70ch; }
 @container (max-width: 640px) {
-  .page, .col { padding-left: 24px; padding-right: 24px; }
   .rows > li { grid-template-columns: minmax(0, 1fr); }
   .rows h3, .rows p, .rows .when, .rows .state, .rows .acts { grid-column: 1; grid-row: auto; }
   .rows .acts { margin-top: 4px; }

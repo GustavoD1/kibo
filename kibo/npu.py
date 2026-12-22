@@ -46,6 +46,18 @@ def ask(text: str, instructions: str, timeout: float = 60) -> str:
     return proc.stdout.strip()
 
 
+def is_complex(request: str) -> bool:
+    """Analysis, plans, long writing. ~0.3 s; the planner it replaces also chose tools nobody used and took 1.2 s
+    (2026-12-22). False when the Apple model is not available or refuses the topic."""
+    if not available():
+        return False
+    try:
+        return subprocess.run([str(AFM), "--weight"], input=request[:2000], capture_output=True, text=True,
+                              timeout=10).stdout.strip() == "complex"
+    except Exception:  # noqa: BLE001
+        return False
+
+
 WEB_INSTRUCTIONS = """Decide whether a question can only be answered well with up-to-date information from the \
 internet. Answer WEB only when the answer depends on what is happening now or changed recently: news, recent events, \
 the latest products, models or versions, releases, current prices, weather, sports results, who currently holds a \

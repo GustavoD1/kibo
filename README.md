@@ -33,7 +33,7 @@ Kibo is a "foreman": it does the everyday work itself, for free and in private, 
 |---|---|
 | **Kibo Core** (`kibo`) | The terminal chat. Run inside a folder, it also works on that folder. |
 | **Local models by role** | `diario` (fast), `foco` (the strongest that fits) and optionally `code`. One is picked per request from free RAM and how hard the task is. They are served with [MLX](https://github.com/ml-explore/mlx-lm) or, for a `.gguf` file, with [llama.cpp](https://github.com/ggml-org/llama.cpp), one at a time, and unloaded when idle. |
-| **Apple Neural Engine** (optional) | Apple's on-device model works out what a sentence needs (web, folder, plan) and answers simple questions without extra RAM. WhisperKit transcribes your voice. |
+| **Apple Neural Engine** (optional) | Apple's on-device model works out what a sentence needs (web, folder, plan) and answers simple questions without extra RAM. On macOS 26 or newer the system also transcribes your voice. |
 | **The vault** | Your memory: `wiki/` (what Kibo knows, with sources), `raw/` (your sources, untouched, and dictations), `diario/`, `propuestas/` (what Kibo asks you to approve) and `sistema/` (rules, skills, templates). `privado/` is never read. |
 | **Skills** | Markdown procedures in `sistema/skills/`. The basic ones come included: ingest a source, answer from the vault, daily close, weekly reflection, onboarding («conóceme»), research proposals, delegation, and **create-skill** to make new ones. |
 | **External AIs** | Configured in `kibo.toml`. They never see your vault: only a short briefing with a few excerpts, after a privacy check and your yes. |
@@ -51,12 +51,14 @@ CLI if you open them in the vault.
 | macOS | 14 (Sonoma) or newer | macOS 26 with Apple Intelligence turned on enables the Neural Engine features |
 | [uv](https://docs.astral.sh/uv/) | yes | installs Kibo and its own Python 3.13 |
 | git | yes | the vault is a git repository (it comes with the Xcode command line tools) |
-| [Homebrew](https://brew.sh) | recommended | the easy way to install uv and the dictation tool |
+| [Homebrew](https://brew.sh) | recommended | the easy way to install uv |
 
 Optional:
 
 - **Xcode command line tools** (`xcode-select --install`): git, and the compiler for the Neural Engine helper.
-- **whisperkit-cli** (`brew install whisperkit-cli`): dictation. It downloads Whisper (~630 MB) the first time.
+- **whisperkit-cli** (`brew install whisperkit-cli`): dictation on macOS 14 and 15, or in a language macOS has not
+  downloaded. On macOS 26 or newer Kibo uses the system's own recognizer, which writes while you speak; WhisperKit
+  downloads Whisper (~630 MB) and takes a minute or two to get ready the first time.
 - **[Obsidian](https://obsidian.md)**: to browse and edit the vault as a wiki and tick proposals.
 - **An external AI CLI**, logged in: `claude` (Claude Code), `codex`, `gemini` or `agy` (Antigravity). Without one,
   Kibo can still prepare a prompt for you to paste into any web chat.
@@ -94,7 +96,7 @@ Optional:
 5. **Optional extras:**
 
    ```bash
-   brew install whisperkit-cli        # dictation (Ctrl+R)
+   brew install whisperkit-cli        # dictation (Ctrl+R) before macOS 26
    kibo setup --nightly 22:30         # nightly close every day at 22:30 (launchd)
    ```
 
@@ -310,8 +312,9 @@ What the interface has:
   session), «Finder» and «Terminal».
 - **IAs:** the local models, Apple Intelligence, OpenCode and the external AIs: what each is for, whether it can
   answer now (and how much memory is missing), and today's use.
-- **Chat:** answers with who gave them, time, sources and feedback; photos and files attached or dragged in;
-  dictation; `/` opens the command menu; Parar stops a turn.
+- **Chat:** answers written as the model thinks them, with who gave them, time, sources and feedback; photos and files
+  attached («+») or dragged in; dictation that writes while you speak; `/` opens the command menu; Parar stops a turn
+  and keeps what was written. The model starts loading with your first letter, not when you press Enter.
 - **Each chat's «⋯» menu:** Renombrar, Archivar (archived chats move to «Archivados», where you can bring them
   back), Guardar en memoria and Eliminar. «Guardar en memoria» (or saying «guarda este chat en memoria») copies the
   conversation to `raw/chats/` once and writes a draft in `wiki/syntheses/` with what was decided and what is pending,
@@ -353,7 +356,7 @@ parts already sit behind small seams:
 | Local models | MLX (`mlx_lm.server`; `mlx_vlm.server` for photos) | llama.cpp `llama-server` with GGUF models (already works on macOS) |
 | Semantic search | EmbeddingGemma on MLX | the same model as GGUF, or sentence-transformers |
 | On-device assistant | Apple Intelligence (Neural Engine) | not available: the small local model takes its place |
-| Dictation | WhisperKit | whisper.cpp / faster-whisper |
+| Dictation | macOS's recognizer (`SpeechTranscriber`), WhisperKit as a fallback | whisper.cpp / faster-whisper |
 | Voice | Piper | Piper |
 | Nightly close | launchd | Task Scheduler / systemd timer |
 | RAM detection, clipboard, photo resizing | sysctl, pbcopy, sips | psutil, clip.exe / wl-copy / xclip, Pillow |

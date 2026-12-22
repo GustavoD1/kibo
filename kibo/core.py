@@ -1155,7 +1155,8 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
             folder.staging.clear()
             folder.staging.web = bool(web_block)
             run = folder.agent_for(profile).run_sync
-            res = run(folder.note + text + web_block + lang.hint(always=True), usage_limits=_limits(),
+            live = {"event_stream_handler": kagent.show_live} if ui.streams() else {}
+            res = run(folder.note + text + web_block + lang.hint(always=True), usage_limits=_limits(), **live,
                       message_history=session.core_msgs or session.messages() or None)
             if wants_write(text, folder) and not folder.staging.changes and not _wrote(res):
                 st.update("[dim]Preparando el cambio…[/]")  # it described the file instead of proposing it

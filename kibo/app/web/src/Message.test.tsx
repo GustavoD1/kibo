@@ -33,12 +33,13 @@ describe("Message", () => {
     render(<Message msg={kibo} chatId="c" index={-1} />);
     expect(screen.queryByRole("button", { name: "Leer en voz alta" })).toBeNull();
   });
-  it("Copiar writes the text to the clipboard", () => {
-    const writeText = vi.fn();
+  it("Copiar writes the text to the clipboard", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<Message msg={kibo} chatId="c" index={1} />);
     fireEvent.click(screen.getByRole("button", { name: "Copiar" }));
     expect(writeText).toHaveBeenCalledWith("Hola **mundo**");
+    expect(await screen.findByRole("button", { name: "Copiado" })).toBeTruthy();
   });
   it("posts feedback with the message index and shows a refusal in red", async () => {
     const f = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: false, message: "No se pudo" })));

@@ -10,22 +10,36 @@ contraste de cada pareja.
 | Nombre | Variable | Claro | Oscuro | Para qué |
 |---|---|---|---|---|
 | Papel | `--bg` | `#F4F6F2` | `#232836` | Fondo de todo, lateral incluido |
-| Hoja | `--sheet` | `#FFFFFF` | `#2B3142` | Solo menús que flotan |
-| Retal | `--patch` | `#EBEEE9` | `#2F3547` | Código, avisos y la fila elegida |
+| Hoja | `--sheet` | `#FFFFFF` | `#2B3142` | La caja donde se escribe y los menús que flotan |
+| Retal | `--patch` | `#EBEEE9` | `#2F3547` | Lo que dice el dueño, código, avisos y la fila elegida |
 | Tinta | `--txt` | `#232836` | `#ECEFF4` | Texto |
 | Capucha | `--soft` / `--dim` | `#3B4252` / `#5A6271` | `#C9CED9` / `#A3ABBA` | Texto secundario |
 | Jade | `--link`, `--go` | `#17795A` | `#4FD1A5` | Lo que se puede tocar |
 | Cinta | `--tie` / `--band` | `#E5484D` / `#C8373C` | `#E5484D` / `#FF8A8F` | Kibo trabaja ahora: trazo / texto |
-| Filete / línea | `--line` / `--edge` | `#DBDFD9` / `#858C98` | `#3B4252` / `#7F889A` | Separar filas / línea donde se escribe |
+| Filete / línea | `--line` / `--edge` | `#DBDFD9` / `#858C98` | `#3B4252` / `#7F889A` | Separar filas / borde de la caja donde se escribe |
 
-- **Jade = se puede tocar.** Enlaces, acciones, foco e interruptores. Nunca como adorno ni como fondo de una zona.
-- **Rojo = está pasando ahora.** Kibo trabaja, el micrófono graba, Parar. Aparte, solo la cinta del logo. Ni errores ni borrar:
+- **Jade = se puede tocar.** Enlaces, acciones, foco, interruptores y la cinta de los iconos del lateral. Nunca como fondo de una zona.
+- **Rojo = está pasando ahora.** Kibo trabaja, el micrófono graba, Parar. Aparte, solo la cinta de su cara. Ni errores ni borrar:
   los errores se dicen con palabras sobre un retal, y lo que se borra, con «−» y tachado.
 
-## El gesto: la línea
-Se escribe sobre una línea, no dentro de una caja. En reposo es gris; con el foco, jade; mientras Kibo trabaja, es la cinta roja
-que se ata de lado a lado. Sustituye a cualquier rueda, barra o aviso de «pensando». Es la única animación que no provoca el dueño.
-Con «reducir movimiento» se queda roja y quieta.
+## El gesto: la cinta
+Kibo da la cara: la «o» del logo (`Face`, en `Mark.tsx`) va delante de cada respuesta suya. Quieta, lleva la cinta puesta; mientras
+trabaja, se la ata una y otra vez. Sustituye a cualquier rueda o barra y es la única animación que no provoca el dueño. Con «reducir
+movimiento» se queda puesta.
+
+## El chat
+- Lo del dueño, a la derecha y sobre un retal. Lo de Kibo, a la izquierda, sin caja, con su cara. Se sabe quién habla sin leer.
+- La respuesta aparece según se escribe, y lo escrito se queda si se para a medias. Nunca hay una pantalla quieta sin decir qué pasa.
+- El final de la conversación se queda a la vista, salvo que el dueño haya subido a leer.
+- Se escribe en una caja: «+» para adjuntar, quién contesta, micrófono y enviar. Al dictar, el texto sale en la propia caja mientras se
+  habla, y los dos botones pasan a ser descartar y terminar.
+
+## Iconos
+Son nuestros (`icons.tsx`), no de una biblioteca. Un trazo como el del logo, de 1,75 sobre 24, y un segundo trazo que lo ata: la cinta
+(`.k`). En el lateral la cinta va en jade; en los botones, del color del botón. «IAs» es la cara de Kibo y «Skills», un shuriken.
+- Con palabra al lado en el lateral. Solos, nada más que los que conoce todo el mundo: adjuntar, dictar, enviar, parar, copiar,
+  escuchar, me gusta y no me gusta. Siempre con nombre para el lector de pantalla y al pasar el ratón (`IconButton`).
+- No se pone un icono para decorar un título, una tarjeta o una fila.
 
 ## Letra
 Una sola familia, la del sistema. La jerarquía la dan el tamaño, el peso y el espacio:
@@ -33,19 +47,19 @@ Una sola familia, la del sistema. La jerarquía la dan el tamaño, el peso y el 
 | Qué | Tamaño y peso |
 |---|---|
 | Título de página | 26, normal |
-| Lo que pregunta el dueño | 15, 600: hace de título de su respuesta. Más de 280 caracteres, peso normal con un filete |
-| Respuestas y notas | 15, normal, 70 caracteres por línea |
+| La conversación y las notas | 15, normal |
 | Nombre en una fila, elemento actual | 14, 600 |
 | Interfaz | 14, normal |
 | Títulos de sección y datos | 13, normal, `--dim` |
 
 ## Forma
-- Una columna de 720 px alineada a la izquierda. Páginas: el nombre a la izquierda (190 px), lo que importa al lado, la acción al final.
+- Una columna de 760 px centrada en su hueco, con el texto a la izquierda, igual en todas las páginas (`--gut`). Páginas: el nombre a la izquierda (190 px), lo que importa al lado, la acción al final.
 - Las filas se separan con un filete de 1 px. No hay tarjetas.
-- **Un botón es su palabra**, en jade. Relleno solo la acción principal de la página o del diálogo, y como mucho una.
-- Las acciones de una respuesta salen al pasar por ella, al enfocarla y siempre en la última.
-- Esquinas con lógica: 6 px lo que se pulsa y los retales; 8 a 12 px lo que flota (menús, buscador, diálogos); el resto, rectas.
-- El elemento actual se marca con tinta y peso, no con un fondo.
+- **Un botón es su palabra**, en jade, o uno de los iconos de arriba. Relleno solo la acción principal de la página o del diálogo, y como mucho una.
+- Las acciones de una respuesta y quién la dio salen al pasar por ella, al enfocarla y siempre en la última.
+- Esquinas con lógica: 20 px la caja donde se escribe; 18 px lo que dice el dueño, con la de abajo a la derecha en 5; redondos los
+  botones de icono; 6 u 8 px lo que se pulsa y los retales; 8 a 12 px lo que flota (menús, buscador, diálogos); el resto, rectas.
+- La página actual se marca en el lateral con un retal y peso; el chat abierto, con peso.
 
 ## Marca
 «kibo» de un solo trazo; la «o» es el ninja: cabeza, cinta y dos ojos (`Mark.tsx`). El icono de la app es la misma cara de cerca, a

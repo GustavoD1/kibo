@@ -33,11 +33,35 @@ describe("LiveTurn", () => {
   const ribbons = () => document.querySelectorAll(".now").length;
   const ans = { type: "answer", text: "Respuesta final", meta: {}, sources: [], urls: [], warnings: [] };
 
-  it("shows one line of status for several thinkings and none after thinking_end", () => {
+  it("says what it is doing until the answer starts, then writes it live and without note paths", () => {
     host("c", [{ type: "thinking", text: "a" }, { type: "thinking", text: "b" }]);
     expect(ribbons()).toBe(1);
+    expect(screen.getByRole("status").textContent).toBe("b");
     cleanup();
     host("c", [{ type: "thinking", text: "a" }, { type: "thinking_end" }]);
+    expect(screen.getByRole("status").textContent).toBe("Pensando…"); // still at it: never a silent screen
+    cleanup();
+    host("c", [{ type: "thinking", text: "a" }, { type: "partial", text: "Vas por el riego [[wiki/projects/hue" }]);
+    expect(ribbons()).toBe(0);
+    expect(screen.getByText("Vas por el riego")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copiar" })).toBeNull();
+    cleanup();
+    host("c", [{ type: "partial", text: "Respuesta fi" }, ans]);
+    expect(screen.queryByText("Respuesta fi")).toBeNull();
+    expect(screen.getByText("Respuesta final")).toBeTruthy();
+    cleanup();
+    host("c", [ans, { type: "ok", text: "Hecho: f.py" }]);
+    expect(ribbons()).toBe(0); // it has answered: what follows is not «Pensando…»
+  });
+  it("a screen reader hears the answer whole, not word by word", () => {
+    host("c", [{ type: "partial", text: "Respuesta fi" }]);
+    expect(screen.getByText("Respuesta fi").closest("[aria-live]")!.getAttribute("aria-live")).toBe("off");
+    cleanup();
+    host("c", [ans]);
+    expect(screen.getByText("Respuesta final").closest("[aria-live]")!.getAttribute("aria-live")).toBe("polite");
+  });
+  it("a dictation is not «Pensando…»", () => {
+    host("c", [{ type: "voice_level", level: 0.5, spoke: true }, { type: "thinking", text: "Transcribiendo…" }]);
     expect(ribbons()).toBe(0);
   });
   it("keeps the answer after done, without feedback buttons", () => {

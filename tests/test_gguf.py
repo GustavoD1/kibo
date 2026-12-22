@@ -44,7 +44,8 @@ def test_argv_and_health(tmp_path, monkeypatch):
     model = tmp_path / "m.gguf"
     server.ensure(gguf(model))
     assert calls[0] == ["/x/llama-server", "-m", str(model), "--host", "127.0.0.1", "--port", "8080", "-c", "32768",
-                        "-ngl", "99", "--jinja", "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
+                        "-ngl", "99", "--jinja", "-np", "1", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
+                        "--cache-ram", "2048"]
     assert urls == ["http://127.0.0.1:8080/health"] and stopped == [1]
     monkeypatch.setattr(server.shutil, "which", lambda name: None)
     monkeypatch.setattr(server.os.path, "exists", lambda p: False)
@@ -60,7 +61,7 @@ def test_forced_model_that_does_not_fit_says_how_much_is_missing(tmp_path, monke
     monkeypatch.setattr(server, "current", lambda: None)
     monkeypatch.setattr(agent.memory, "available_gb", lambda: 6.7)
     note = agent.choose_profile(Route("query-vault", "routine", False, []), "code").note
-    assert "(faltan 1,3 GB)" in note
+    assert "faltan 1,3 GB" in note
     monkeypatch.setitem(PROFILES, "code", replace(gguf(f), model=str(tmp_path / "no.gguf")))
     assert "no encuentro el archivo" in agent.choose_profile(Route("q", "routine", False, []), "code").note
 

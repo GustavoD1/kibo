@@ -392,6 +392,17 @@ def interactive() -> bool:
     return _sink is not None or sys.stdin.isatty()
 
 
+def streams() -> bool:
+    """Somebody is watching this answer being written: the app, and not a plan step whose answer is kept apart."""
+    return _sink is not None and _kept is None and hasattr(_sink, "partial")
+
+
+def partial(text: str) -> None:
+    """The answer so far (all of it, not the last words). The terminal prints it whole at the end."""
+    if streams():
+        _sink.partial(text)
+
+
 def check_cancel() -> None:
     """With a sink: lets it raise when the user pressed stop. Terminal: nothing (Ctrl+C does it)."""
     if _sink is not None:

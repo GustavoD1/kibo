@@ -46,6 +46,7 @@ def test_ensure_text_unchanged(spawned):
     server.ensure(P)
     argv = [str(a) for a in spawned[0]]
     assert argv[argv.index("-m") + 1:argv.index("-m") + 3] == ["mlx_lm", "server"]
+    assert "--kv-bits" not in argv  # with it mlx_lm reads its instructions again before every answer
     assert json.loads(server.STATE.read_text())["kind"] == "text"
 
 

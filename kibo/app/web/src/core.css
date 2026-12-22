@@ -1,5 +1,4 @@
 .coreview { flex: 1; min-height: 0; display: flex; }
-.coreview > .thread, .coreview > .page { flex: 1; min-width: 0; }
 .ftree { width: 220px; flex: none; overflow-y: auto; padding: 36px 24px; font-size: 13px; color: var(--soft); }
 .ftree h3 { margin: 0 0 8px; font-size: 13px; font-weight: 400; color: var(--dim); }
 .ftree ul { list-style: none; margin: 0; padding: 0; }

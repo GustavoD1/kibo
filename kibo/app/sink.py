@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -34,6 +35,7 @@ class AppSink:
         self._lock = threading.Lock()
         self._turn: str | None = None
         self._cancelled = False
+        self._partial_at = 0.0
         self._questions: dict[str, dict] = {}  # qid -> {"ev": Event, "box": [value], "cancelled": bool}
 
     def _emit(self, type: str, **data) -> None:
@@ -96,6 +98,11 @@ class AppSink:
         self._emit("answer", text=body, model=model, model_label=ui.MODEL_LABEL.get(model, model), seconds=seconds,
                    sources=sources, urls=urls, warnings=warnings, trace=trace, changes=list(changes or []),
                    extra=extra)
+
+    def partial(self, text: str) -> None:
+        if time.monotonic() - self._partial_at >= 0.05:  # 20 a second is all the eye needs
+            self._partial_at = time.monotonic()
+            self._emit("partial", text=text)
 
     def changes(self, items: list[str]) -> None:
         self._emit("changes", changes=list(items))

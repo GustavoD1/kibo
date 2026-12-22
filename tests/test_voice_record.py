@@ -1,5 +1,6 @@
 """Microphone recording: the owner's real levels (voice-debug.log, 2026-12-05) and a slow first open."""
 
+import contextlib
 import io
 import sys
 import threading
@@ -83,3 +84,54 @@ def test_transcribe_punctuation_only_is_empty(monkeypatch, tmp_path):
     for out, want in ((".\n", ""), ("…\n", ""), ("Hola, Kibo.\n", "Hola, Kibo.")):
         monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
         assert voice.transcribe(tmp_path / "a.wav") == want
+
+
+HELPER = """#!/bin/sh
+[ "$KIBO_FAKE" = none ] && exit 3
+[ "$KIBO_FAKE" = old ] && { cat >/dev/null; echo "Hola, soy un modelo antiguo"; exit 0; }
+head -c 1600 >/dev/null; echo '{"text": "hola"}'
+cat >/dev/null; echo '{"text": "hola Kibo"}'; echo '{"end": true}'
+"""
+
+
+@pytest.fixture
+def helper(monkeypatch, tmp_path):
+    from kibo import npu
+    afm = tmp_path / "afm"
+    afm.write_text(HELPER)
+    afm.chmod(0o755)
+    monkeypatch.setattr(npu, "AFM", afm)
+    monkeypatch.setattr(voice, "_debug", lambda line: None)
+    return lambda mode: monkeypatch.setenv("KIBO_FAKE", mode)
+
+
+def _hear(monkeypatch, level=2000):
+    _fake_sd(monkeypatch, open_delay=0, level=level)
+    finish, seen, waits = threading.Event(), [], []
+
+    @contextlib.contextmanager
+    def status(text):
+        waits.append(text)
+        yield
+    threading.Timer(1.5, finish.set).start()
+    return voice.hear(status, io.StringIO(), finish=finish, on_text=seen.append), seen, waits
+
+
+def test_dictation_writes_while_you_speak_without_whisper(monkeypatch, helper):
+    # 2026-12-22: «me pongo a hablar y no me transcribe nada»: WhisperKit took > 110 s to get ready, in silence
+    helper("live")
+    monkeypatch.setattr(voice, "transcribe", lambda p: pytest.fail("WhisperKit is only the fallback"))
+    assert _hear(monkeypatch) == ("hola Kibo", ["hola", "hola Kibo"], [])
+
+
+def test_a_low_voice_the_recognizer_understands_counts_as_speech(monkeypatch, helper):
+    helper("live")
+    assert _hear(monkeypatch, level=5)[0] == "hola Kibo"  # under the meter's threshold
+
+
+@pytest.mark.parametrize("mode", ["none", "old"])
+def test_without_the_recognizer_whisper_does_it_and_says_so(monkeypatch, helper, mode):
+    helper(mode)
+    monkeypatch.setattr(voice, "transcribe", lambda p: "apunta esto")
+    text, seen, waits = _hear(monkeypatch)
+    assert (text, seen) == ("apunta esto", []) and "puede tardar" in waits[0]
