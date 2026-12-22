@@ -90,6 +90,10 @@ class Answer(BaseModel):
     value: str
 
 
+class Warm(BaseModel):
+    chat: str = ""
+
+
 class Voice(BaseModel):
     chat: str
 
@@ -186,6 +190,8 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         with lock:
             seq[0] += 1
             ev = {**ev, "seq": seq[0]}
+            if recent and ev["type"] == recent[-1]["type"] and ev["type"] in ("partial", "voice_partial"):
+                recent.pop()  # each one carries the whole text: the last is enough for whoever reconnects
             recent.append(ev)
             if loop_box:
                 for q in list(queues):
@@ -419,6 +425,11 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/answer")
     def answer(b: Answer):
         return {"ok": runner.answer(b.id, b.value)}
+
+    @api.post("/warm")
+    def warm(b: Warm):
+        runner.warm(b.chat)
+        return {"ok": True}
 
     @api.post("/voice")
     def voice(b: Voice):

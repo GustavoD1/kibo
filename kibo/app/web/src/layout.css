@@ -8,10 +8,13 @@
 .side .seg { display: flex; padding: 0 22px; gap: 16px; margin-bottom: 14px; }
 .side .seg button { padding: 2px 0; color: var(--dim); }
 .side .seg button.on { color: var(--txt); font-weight: 600; }
-.nav { display: flex; align-items: baseline; justify-content: space-between; width: 100%; padding: 5px 22px; color: var(--soft); }
-.nav:hover, .it:hover { color: var(--link); }
-.nav[aria-current="page"], .it[aria-current="page"] { color: var(--txt); font-weight: 600; }
-.nav.new { color: var(--link); font-weight: 500; }
+.side { --knot: var(--link); }
+.side .nav { display: flex; align-items: center; gap: 11px; margin: 0 12px; padding: 6px 10px; border-radius: 8px; color: var(--soft); }
+.nav span:first-of-type { flex: 1; }
+.nav:hover { background: var(--patch); color: var(--txt); }
+.it:hover { color: var(--txt); }
+.nav[aria-current="page"] { background: var(--patch); color: var(--txt); font-weight: 600; }
+.it[aria-current="page"] { color: var(--txt); font-weight: 600; }
 .nav kbd { font: inherit; font-size: 12.5px; color: var(--dim); }
 .cnt { color: var(--link); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chats { flex: 1; overflow-y: auto; min-height: 0; margin-top: 18px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -28,17 +31,17 @@
 .arch .icon { width: 12px; height: 12px; }
 .arch[aria-expanded="false"] .icon { transform: rotate(-90deg); }
 .side-err { margin: 8px 22px; font-size: 13px; }
-.foot { padding: 10px 0 18px; }
+.foot { display: flex; flex-direction: column; padding: 10px 0 18px; }
 
 .main { container-type: inline-size; flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.banner { padding: 10px 40px; background: var(--patch); }
+.banner { padding: 10px var(--gut); background: var(--patch); }
 .banner.update { display: flex; align-items: center; gap: 16px; }
 .banner.update span { flex: 1; }
 .banner button { border: 0; background: none; color: var(--link); font-weight: 500; }
 
 /* Core: the folder this chat works in. */
-.top { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding: 16px 40px 12px; }
+.top { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; padding: 16px var(--gut) 12px; }
 .top strong { font-weight: 600; }
 .top .path { color: var(--dim); font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-@media (max-width: 720px) { .side { width: 190px; } .brand, .side .seg { padding-left: 16px; } .nav, .it { padding-left: 16px; } .grp, .side .arch { margin-left: 16px; } }
+@media (max-width: 720px) { .side { width: 190px; } .brand, .side .seg { padding-left: 16px; } .side .nav { margin: 0 6px; } .it { padding-left: 16px; } .grp, .side .arch { margin-left: 16px; } }

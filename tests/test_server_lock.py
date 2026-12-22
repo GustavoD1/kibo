@@ -3,6 +3,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 from kibo import server
 
 CHILD = """
@@ -110,3 +112,15 @@ def test_parar_does_not_cut_another_kibos_answer(tmp_path, monkeypatch):
         child.kill()
         child.wait()
     assert server.stop_if_free() is True and stopped == [1]
+
+
+def test_getting_ready_early_never_replaces_a_loaded_model(monkeypatch):
+    """Typing loads the daily model ahead; if a turn has just loaded another one, that turn is using it."""
+    from kibo.config import PROFILES
+    started = []
+    monkeypatch.setattr(server, "_ensure", lambda p, *a: started.append(p.name))
+    monkeypatch.setattr(server, "current", lambda: {"pid": 1, "model": "otro"})
+    with pytest.raises(RuntimeError):
+        server.ensure(PROFILES["diario"], early=True)
+    server.ensure(PROFILES["diario"])
+    assert started == ["diario"]

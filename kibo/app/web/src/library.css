@@ -1,5 +1,4 @@
-.lib { flex: 1; min-height: 0; overflow-y: auto; padding: 44px 40px 56px; }
-.lib > * { max-width: 720px; }
+.lib { flex: 1; min-height: 0; overflow-y: auto; padding: 44px var(--gut) 56px; }
 .lib > h1 { margin-bottom: 26px; }
 .lib .head { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
 .lib .head h1 { margin: 0; }

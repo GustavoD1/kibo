@@ -79,7 +79,9 @@ export function reduce(s: State, a: Action): State {
         for (const k of Object.keys(orphans).slice(0, -5)) delete orphans[k];
         return { ...s, orphans };
       }
-      return { ...s, turn: { ...s.turn, events: [...s.turn.events, a.event], running: a.event.type === "done" ? false : s.turn.running } };
+      const live = a.event.type === "partial" || a.event.type === "voice_partial"; // each one replaces the one before
+      const before = live ? s.turn.events.filter((e) => e.type !== a.event.type) : s.turn.events;
+      return { ...s, turn: { ...s.turn, events: [...before, a.event], running: a.event.type === "done" ? false : s.turn.running } };
     case "draft": return { ...s, draft: a.text };
     case "status": return { ...s, status: a.status };
     case "proposals": return { ...s, pendingProposals: a.count };

@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from . import agent, delegate, executors, lang, memory, npu, planner, plans, projects, server, ui, worker
 from . import skills as skills_mod
@@ -624,6 +625,9 @@ def last_offer(answer: str) -> str:
     return offer if len(offer) <= 160 else ""
 
 
+_ahead = ThreadPoolExecutor(1, thread_name_prefix="ahead")
+
+
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
                local_only: bool = False, force_skill: str | None = None, docs: bool = True,
                from_note: bool = False) -> str | None:
@@ -665,12 +669,14 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             ui.info("Apple Intelligence no puede mirar archivos: uso un modelo local.")
         return core.answer_one(ask, session, forced)
     session.core_msgs = None  # what the folder run read is stale after a different kind of turn
+    weigh = r.skill == "query-vault" and r.weight == "routine"
     if r.delegate and ext:
         out = ask_external(ext, ask, session, "code")
         if out is not None:
             return out
     if r.delegate:
         return offer_delegation(ask, "code", session)
+    heavy = _ahead.submit(planner.is_complex, text) if weigh and not forced else None  # while it decides about the web
     if (ext or forced == "npu") and r.skill != "query-vault":
         ui.info(f"{ext.label if ext else 'Apple Intelligence'} no puede escribir en tus notas: "
                 "para esto decido yo el modelo.")
@@ -748,13 +754,11 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             return out
         forced = None
     with ui.Timer() as t:
-        plan = None
-        if r.skill == "query-vault" and not forced:
+        if weigh and not forced:
             with ui.thinking("Pensando…"):
-                plan = planner.plan(text)
-            if plan and plan.weight == "complex" and r.weight == "routine":
-                r.weight = "complex"
-                r.reasons.append("npu: complex")
+                if heavy.result() if heavy else planner.is_complex(text):
+                    r.weight = "complex"
+                    r.reasons.append("npu: complex")
         if r.skill == "query-vault":
             r.tools = []  # notes are retrieved up front (agent.with_notes): one direct answer, no tool loops
         else:
@@ -764,7 +768,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         follow = session.follow_up(text)  # refers to earlier turns: needs the model that sees them
         if follow:
             r.reasons.append("sigue la conversación")
-        if (allow_npu and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
+        # only while no model is in memory: once it is, it answers better and starts writing sooner (2026-12-22)
+        if (allow_npu and server.current() is None
+                and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
                 and not r.no_vault and not r.think and not r.web and not r.no_web and not follow and not r.docs):
             with ui.thinking("Pensando…"):
                 npu_answer, _ = npu.answer_from_vault(text)

@@ -8,3 +8,12 @@ export const Wordmark = ({ height = 30 }: { height?: number }) => (
     <path d="M115 37h38q9 0 14 7M154 37q7-1 11-6" stroke="var(--tie)" />
   </svg>
 );
+
+/** Kibo's face, the «o» of the logo. While it works, the band ties itself over and over. */
+export const Face = ({ on = false, size = 26 }: { on?: boolean; size?: number }) => (
+  <svg className={`face${on ? " on" : ""}`} width={size} height={size} viewBox="110 20 48 48" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round">
+    <circle cx="134" cy="44" r="19.5" />
+    <path d="M127 50h2M139 50h2" />
+    <path className="band" pathLength="1" d="M115 38h38" stroke="var(--tie)" />
+  </svg>
+);

@@ -10,6 +10,7 @@ import SettingsView from "./SettingsView";
 import SkillsView from "./SkillsView";
 import { KiboProvider, useKibo, type View } from "./store";
 import TeamView from "./TeamView";
+import Thread from "./Thread";
 import TopBar from "./TopBar";
 import UpdateBanner from "./UpdateBanner";
 import "./layout.css";
@@ -18,7 +19,7 @@ const VIEWS: Partial<Record<View, () => React.JSX.Element>> = { projects: Projec
 
 function Main() {
   const View = VIEWS[useKibo().state.view];
-  return View ? <View /> : <Composer><CoreView /></Composer>;
+  return View ? <View /> : <CoreView><Composer><TopBar /><Thread /></Composer></CoreView>;
 }
 
 function Restarted() {
@@ -46,7 +47,6 @@ export default function App() {
         <div className="main">
           <Restarted />
           <UpdateBanner />
-          <TopBar />
           <Main />
         </div>
         {find && <Find onClose={() => setFind(false)} />}

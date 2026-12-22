@@ -13,10 +13,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import re
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +35,7 @@ CHUNK_CHARS = 1200
 FRONTMATTER_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n", re.DOTALL)
 
 _model = None
+_lock = threading.RLock()
 
 
 def _load():
@@ -84,6 +87,16 @@ def indexable() -> dict[str, Path]:
     return files
 
 
+def _alone(f):
+    """One at a time: Kibo gets the index ready in the background while the owner types (agent.warm)."""
+    @functools.wraps(f)
+    def run(*a, **k):
+        with _lock:
+            return f(*a, **k)
+    return run
+
+
+@_alone
 def build() -> dict:
     INDEX_DIR.mkdir(exist_ok=True)
     old_meta = json.loads(META_FILE.read_text()) if META_FILE.exists() else {"files": {}, "chunks": []}
@@ -109,6 +122,7 @@ def build() -> dict:
     return {"files": len(files), "chunks": len(meta["chunks"]), "re_embedded": len(new_chunks)}
 
 
+@_alone
 def query(text: str, limit: int = 6) -> list[dict]:
     if not META_FILE.exists():
         build()

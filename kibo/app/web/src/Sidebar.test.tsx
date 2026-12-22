@@ -23,7 +23,7 @@ describe("Sidebar", () => {
   });
   it("offers a folder session in core", () => {
     show({ mode: "core" });
-    expect(screen.getByText("Nueva sesión en carpeta…")).toBeTruthy();
+    expect(screen.getByText("Abrir carpeta…")).toBeTruthy();
   });
   it("Nuevo chat with a pending question stops the turn first", async () => {
     const urls: string[] = [];

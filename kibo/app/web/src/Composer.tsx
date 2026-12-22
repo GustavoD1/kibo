@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, ApiError, getToken } from "./api";
-import { Icon } from "./icons";
+import { Icon, IconButton } from "./icons";
 import ModelPicker from "./ModelPicker";
 import SlashMenu, { SLASH_MENU_ID } from "./SlashMenu";
 import { loadChats, postMessage, useKibo, type Chat } from "./store";
@@ -28,6 +28,7 @@ function upload(chat: string, file: File, onPct: (p: number) => void): Promise<s
 
 const MAX_UPLOAD = 50 * 1024 * 1024; // same limit and text as api.py, which may reset the connection instead of answering
 const TOO_BIG = "el archivo pesa más de 50 MB";
+const join = (a: string, b: string) => [a.trimEnd(), b.trim()].filter(Boolean).join(" ");
 const msg = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : "Algo falló");
 
 /** Wraps the thread (the drop target) and renders the input bar under it. */
@@ -43,6 +44,7 @@ export default function Composer({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const busy = useRef(false); // in-flight guard: `running` flips only after the POST returns
   const applied = useRef("");
+  const warmed = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const { mode, currentChat, turn } = state;
@@ -51,13 +53,17 @@ export default function Composer({ children }: { children: ReactNode }) {
   // the terminal's meter: the last levels of this recording, and whether it has heard speech yet
   const lv = recording ? turn.events.filter((e) => e.type === "voice_level").slice(-12) as Extract<typeof turn.events[number], { type: "voice_level" }>[] : [];
   const heard = lv.length > 0 && lv[lv.length - 1].spoke;
+  const said = recording ? turn.events.findLast((e) => e.type === "voice_partial") : undefined; // written as you speak
+  const shown = said?.type === "voice_partial" ? join(text, said.text) : text;
+  const last = turn.events[turn.events.length - 1];
+  const waiting = recording && last?.type === "thinking" ? last.text : ""; // WhisperKit, when macOS cannot do it
   const menuOpen = !menuOff && /^\/\S*$/.test(text);
 
   useEffect(() => {
     const ev = turn.events.find((e) => e.type === "voice_text");
     if (ev && ev.type === "voice_text" && applied.current !== `${turn.id}:${ev.seq}`) {
       applied.current = `${turn.id}:${ev.seq}`;
-      setText((t) => [t.trimEnd(), ev.text.trim()].filter(Boolean).join(" ")); setRecording(false); box.current?.focus();
+      setText((t) => join(t, ev.text)); setRecording(false); box.current?.focus();
       if (!ev.text.trim()) setError("No he entendido nada. Prueba otra vez, más cerca del micrófono.");
       return;
     }
@@ -74,6 +80,13 @@ export default function Composer({ children }: { children: ReactNode }) {
     dispatch({ type: "draft", text: null });
   }, [state.draft]);
   useEffect(() => { if (!running) setRecording(false); }, [running]);
+
+  /** The model takes seconds to load: it starts with the first letter, not with Enter. */
+  function getReady() {
+    if ((mode !== "core" && state.status?.loaded) || Date.now() - warmed.current < 30_000) return;
+    warmed.current = Date.now();
+    api("/api/warm", { method: "POST", body: JSON.stringify({ chat: currentChat?.id ?? "" }) }).catch(() => {});
+  }
 
   async function ensureChat(): Promise<string> {
     if (currentChat) return currentChat.id;
@@ -126,7 +139,7 @@ export default function Composer({ children }: { children: ReactNode }) {
     }
     if (busy.current || blocked || running) return;
     busy.current = true;
-    setError("");
+    setError(""); getReady();
     try {
       const id = await ensureChat();
       const r = await api<{ turn: string }>("/api/voice", { method: "POST", body: JSON.stringify({ chat: id }) });
@@ -163,27 +176,31 @@ export default function Composer({ children }: { children: ReactNode }) {
           </div>
         )}
         {error && <div className="err" role="alert">{error}</div>}
+        {waiting && <div className="dim" role="status">{waiting}</div>}
         <div className="cbar">
-          <textarea ref={box} rows={1} value={text} disabled={blocked} aria-label="Mensaje"
-            placeholder={blocked ? "Elige una carpeta para empezar" : recording ? (heard ? "Te escucho… me callo y lo escribo solo, o pulsa el micro" : "Escuchando… habla cuando quieras") : "Escribe un mensaje"}
+          <textarea ref={box} rows={1} value={shown} readOnly={recording} disabled={blocked} aria-label="Mensaje"
+            placeholder={blocked ? "Elige una carpeta para empezar" : recording ? (heard ? "Te escucho…" : "Escuchando… habla cuando quieras") : "Escribe un mensaje"}
             aria-controls={menuOpen ? SLASH_MENU_ID : undefined} aria-expanded={menuOpen} aria-activedescendant={menuOpen ? active : undefined}
-            onChange={(e) => { setText(e.target.value); setMenuOff(false); }} onKeyDown={keys} />
-          <div className={`tie${running ? " on" : ""}`} />
+            onChange={(e) => { setText(e.target.value); setMenuOff(false); getReady(); }} onKeyDown={keys} />
           <div className="tools">
-          <button className="cbtn" disabled={blocked} onClick={() => files.current?.click()}>Adjuntar</button>
-          <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <button className={`cbtn${recording ? " rec" : ""}`} disabled={blocked || (running && !recording)} onClick={mic}>{recording ? "Terminar de dictar" : "Dictar"}</button>
-          {recording && (
-            <span className="meter" aria-hidden="true">
-              {Array.from({ length: 12 }, (_, i) => lv[i - 12 + lv.length]).map((e, i) => (
-                <i key={i} className={e && e.level >= 1 / 3 ? "on" : ""} style={{ height: `${Math.max(2, Math.round((e?.level ?? 0) * 16))}px` }} />
-              ))}
-            </span>
-          )}
-          <ModelPicker />
-          {running
-            ? <button className="cbtn send halt" onClick={stop}>Parar</button>
-            : <button className="cbtn send" disabled={blocked} onClick={send}>Enviar</button>}
+            <IconButton icon="plus" label="Adjuntar" disabled={blocked} onClick={() => files.current?.click()} />
+            <input ref={files} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ""; }} />
+            {recording && (
+              <span className="meter" aria-hidden="true">
+                {Array.from({ length: 12 }, (_, i) => lv[i - 12 + lv.length]).map((e, i) => (
+                  <i key={i} className={e && e.level >= 1 / 3 ? "on" : ""} style={{ height: `${Math.max(2, Math.round((e?.level ?? 0) * 16))}px` }} />
+                ))}
+              </span>
+            )}
+            <ModelPicker />
+            {recording
+              ? <IconButton key="drop" icon="x" label="Descartar lo dictado" onClick={() => { stop(); box.current?.focus(); }} />
+              : <IconButton key="mic" icon="mic" label="Dictar" disabled={blocked || running} onClick={mic} />}
+            {recording
+              ? <IconButton key="end" autoFocus icon="check" label="Terminar de dictar" className="main-act" onClick={mic} />
+              : running
+              ? <IconButton key="stop" icon="stop" label="Parar" className="main-act halt" onClick={stop} />
+              : <IconButton key="send" icon="send" label="Enviar" className="main-act" disabled={blocked || !(text.trim() || chips.some((c) => c.status === "ok"))} onClick={send} />}
           </div>
         </div>
       </div>

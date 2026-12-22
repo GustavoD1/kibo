@@ -3,14 +3,14 @@ import { api } from "./api";
 import ChatMenu, { type ChatAction } from "./ChatMenu";
 import Dialog from "./Dialog";
 import FolderDialog from "./FolderDialog";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { Wordmark } from "./Mark";
 import { dropQuestion, groupChats, loadChats, openChat, postMessage, useKibo, type Chat, type ChatSummary, type Mode, type View } from "./store";
 
 export const SAVE_TEXT = "Guarda este chat en memoria";
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Algo falló");
 
-export const NAV: [View, string][] = [["projects", "Proyectos"], ["team", "IAs"], ["skills", "Skills"], ["proposals", "Propuestas"]];
+export const NAV: [View & IconName, string][] = [["projects", "Proyectos"], ["team", "IAs"], ["skills", "Skills"], ["proposals", "Propuestas"]];
 
 export default function Sidebar({ onFind }: { onFind?: () => void }) {
   const { state, dispatch } = useKibo();
@@ -95,13 +95,13 @@ export default function Sidebar({ onFind }: { onFind?: () => void }) {
         ))}
       </div>
       <button className="nav new" onClick={create}>
-        {mode === "chat" ? "Nuevo chat" : "Nueva sesión en carpeta…"}
+        <Icon name="write" size={20} /><span>{mode === "chat" ? "Nuevo chat" : "Abrir carpeta…"}</span>
       </button>
-      <button className="nav" onClick={onFind}>Buscar<kbd>⌘K</kbd></button>
-      <button className="nav" aria-current={state.view === "chat" && !state.currentChat ? "page" : undefined} onClick={() => leave().then(() => dispatch({ type: "chat", chat: null }))}>Hoy</button>
+      <button className="nav" onClick={onFind}><Icon name="search" size={20} /><span>Buscar</span><kbd>⌘K</kbd></button>
+      <button className="nav" aria-current={state.view === "chat" && !state.currentChat ? "page" : undefined} onClick={() => leave().then(() => dispatch({ type: "chat", chat: null }))}><Icon name="today" size={20} /><span>Hoy</span></button>
       {NAV.map(([v, label]) => (
         <button key={v} className="nav" aria-current={state.view === v ? "page" : undefined} onClick={() => dispatch({ type: "view", view: v })}>
-          {label}
+          <Icon name={v} size={20} /><span>{label}</span>
           {v === "proposals" && state.pendingProposals > 0 && <span className="cnt">{state.pendingProposals}</span>}
         </button>
       ))}
@@ -120,7 +120,7 @@ export default function Sidebar({ onFind }: { onFind?: () => void }) {
       {err && <p className="side-err" role="alert">{err}</p>}
       <div className="foot">
         <button className="nav" aria-current={state.view === "settings" ? "page" : undefined} onClick={() => dispatch({ type: "view", view: "settings" })}>
-          Ajustes
+          <Icon name="settings" size={20} /><span>Ajustes</span>
         </button>
       </div>
     </nav>

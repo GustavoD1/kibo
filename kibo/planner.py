@@ -1,15 +1,12 @@
-"""Planner on the Neural Engine: picks skill, tools and sub-steps before any MLX model is loaded.
+"""What each skill may use, and how much work a question is, before any MLX model is loaded.
 
-The Apple on-device model fills a runtime JSON schema (guided generation), so it can only answer with
-valid skill and tool names. Deterministic rules still win where they are certain (router.py), and each
-skill has a fixed tool allowlist the planner can only narrow, never widen.
+Each skill has a fixed tool allowlist. The weight of a question comes from the Apple on-device model
+(npu.is_complex) or from the owner's trained planner, when there is one.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
-from dataclasses import dataclass, field
 
 from . import npu
 
@@ -58,27 +55,6 @@ SKILL_TOOLS = {
 READING = {"semantic_search", "search", "read_note", "list_notes", "status"}  # all a private chat may use
 ALWAYS = {"log_action"}  # writes must be logged; cheap to include for writing skills
 
-INSTRUCTIONS = ("You are the planner of a personal assistant. Pick the skill and the smallest set of tools for "
-                "the request. Use 1 step unless the request has clearly separate parts. Reading questions never "
-                "need writing tools. Notes/ideas the owner dictates use write-note. 'Prefiero/recuerda que' use "
-                "preference.")
-
-
-@dataclass
-class Step:
-    task: str
-    skill: str
-    tools: list[str]
-
-
-@dataclass
-class Plan:
-    weight: str
-    delegate: bool
-    steps: list[Step] = field(default_factory=list)
-    source: str = "npu"
-
-
 def tools_for(skill: str) -> list[str]:
     """Allowlist for a core skill, or the `tools` a self-made skill declares in its frontmatter."""
     if skill in SKILL_TOOLS:
@@ -110,7 +86,7 @@ def allowed(skill: str, tools: list[str]) -> list[str]:
     return picked
 
 
-def _specialist(request: str) -> Plan | None:
+def _specialist(request: str) -> str | None:
     """Trained Qwen3-4B planner (phase 5), only if an approved adapter is configured. ~2.5 GB while it runs."""
     from .config import PLANNER_ADAPTER
     if not PLANNER_ADAPTER:
@@ -124,34 +100,10 @@ def _specialist(request: str) -> Plan | None:
                                           {"role": "user", "content": request}], add_generation_prompt=True,
                                          tokenize=False, enable_thinking=False)
         data = json.loads(generate(model, tok, prompt=prompt, max_tokens=120, verbose=False).strip())
-        skill = data.get("skill") if data.get("skill") in SKILL_TOOLS else "query-vault"
-        return Plan(data.get("weight", "routine"), False,
-                    [Step(request, skill, allowed(skill, data.get("tools", [])))], "specialist")
+        return data.get("weight", "routine")
     except Exception:  # noqa: BLE001 - fall back to the Neural Engine planner
         return None
 
 
-def plan(request: str) -> Plan | None:
-    """Trained specialist if approved, else the Neural Engine planner; None if neither works."""
-    spec = _specialist(request)
-    if spec:
-        return spec
-    if not npu.available():
-        return None
-    payload = json.dumps({"request": request, "skills": SKILL_DESC, "tools": TOOL_DESC}, ensure_ascii=False)
-    try:
-        proc = subprocess.run([str(npu.AFM), "--plan", "--instructions", INSTRUCTIONS], input=payload,
-                              capture_output=True, text=True, timeout=30)
-        data = json.loads(proc.stdout)
-    except Exception:  # noqa: BLE001
-        return None
-    steps = [Step(s["task"], s["skill"], allowed(s["skill"], s.get("tools", []))) for s in data.get("steps", [])
-             if s.get("skill") in SKILL_DESC]
-    if not steps:
-        return None
-    return Plan(data.get("weight", "routine"), bool(data.get("delegate")), steps)
-
-
-def fixed(skill: str, weight: str, request: str) -> Plan:
-    """Plan from the deterministic router (used when its keywords are certain, or as fallback)."""
-    return Plan(weight, False, [Step(request, skill, allowed(skill, SKILL_TOOLS.get(skill, [])))], "rules")
+def is_complex(request: str) -> bool:
+    return (_specialist(request) or ("complex" if npu.is_complex(request) else "")) == "complex"
