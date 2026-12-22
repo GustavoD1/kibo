@@ -10,21 +10,54 @@ Anything it cannot do well falls back to the MLX profiles.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from functools import lru_cache
+from pathlib import Path
 
 from . import lang
 from .config import TOOLS_DIR
 
 from .config import DATA_DIR  # noqa: E402
 
-AFM = DATA_DIR / "bin" / "afm"  # built by `kibo setup` from native/afm/afm.swift
+AFM = DATA_DIR / "bin" / "afm"  # built from SOURCE by `kibo setup`, and again after an update (refresh)
+SOURCE = next((p for p in (d / "native" / "afm" / "afm.swift" for d in (Path(__file__).parent, Path(__file__).parent.parent))
+               if p.exists()), None)  # inside the package when installed, next to it in the repository
 NOT_FOUND = "NO_CONSTA"
 MAX_CONTEXT_CHARS = 6000
 STRONG_MATCH = 0.45  # top-note similarity needed before the small Apple model may answer on its own  # the system model has a ~4K-token window
+
+
+def build() -> str:
+    """Compile the helper. "" when it worked; else why not, and the one there was stays."""
+    if sys.platform != "darwin" or not SOURCE or not shutil.which("swiftc"):
+        return "necesita macOS en Apple Silicon y swiftc (xcode-select --install). Opcional."
+    AFM.parent.mkdir(parents=True, exist_ok=True)
+    new = AFM.with_name(f"afm.{os.getpid()}")
+    r = subprocess.run(["swiftc", "-O", "-parse-as-library", str(SOURCE), "-o", str(new)], capture_output=True, text=True)
+    if r.returncode == 0:
+        os.replace(new, AFM)  # never half a helper, nor over one that is running
+    AFM.with_name("afm.source").write_text(_source_id())  # after a failure too: not tried again at every start
+    return "" if r.returncode == 0 else r.stderr[-200:] or f"swiftc: {r.returncode}"
+
+
+def _source_id() -> str:
+    return hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+
+
+def refresh() -> None:
+    """After an update, build this version's helper (~1 s). Only if there was one: without the command line tools,
+    calling swiftc opens a macOS dialog. 2026-12-22: who updated to 0.4.0 kept the helper that could not listen."""
+    built = AFM.with_name("afm.source")
+    with contextlib.suppress(OSError):
+        if AFM.exists() and SOURCE and (built.read_text() if built.exists() else "") != _source_id():
+            build()
 
 
 @lru_cache(maxsize=1)

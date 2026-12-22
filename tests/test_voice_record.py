@@ -135,3 +135,28 @@ def test_without_the_recognizer_whisper_does_it_and_says_so(monkeypatch, helper,
     monkeypatch.setattr(voice, "transcribe", lambda p: "apunta esto")
     text, seen, waits = _hear(monkeypatch)
     assert (text, seen) == ("apunta esto", []) and "puede tardar" in waits[0]
+
+
+def test_an_update_builds_the_helper_again_once(tmp_path, monkeypatch):
+    """2026-12-22: only `kibo setup` built it, so whoever updated kept a helper that could not listen."""
+    from kibo import npu
+    swiftc = tmp_path / "swiftc"
+    swiftc.write_text('#!/bin/sh\necho x >> "$0.calls"\n[ -e "$0.fail" ] && exit 1\nfor o; do :; done; echo new > "$o"\n')
+    swiftc.chmod(0o755)
+    calls = lambda: len((tmp_path / "swiftc.calls").read_text().split()) if (tmp_path / "swiftc.calls").exists() else 0  # noqa: E731
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    monkeypatch.setattr(npu.sys, "platform", "darwin")
+    monkeypatch.setattr(npu, "AFM", tmp_path / "bin" / "afm")
+    npu.refresh()
+    assert calls() == 0  # never had it: nothing is installed behind the owner's back
+    npu.AFM.parent.mkdir()
+    npu.AFM.write_text("old")
+    npu.refresh()
+    npu.refresh()
+    assert npu.AFM.read_text() == "new\n" and calls() == 1
+    npu.AFM.with_name("afm.source").write_text("another version")
+    npu.AFM.write_text("works")
+    (tmp_path / "swiftc.fail").touch()
+    npu.refresh()
+    npu.refresh()
+    assert npu.AFM.read_text() == "works" and calls() == 2  # it did not compile: the old one stays
