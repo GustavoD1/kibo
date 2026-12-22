@@ -146,6 +146,13 @@ def exit_with_parent(ppid: int, interval: float = 1.0, getppid=os.getppid, stop=
     (stop or (lambda: os.kill(os.getpid(), signal.SIGTERM)))()
 
 
+def _refresh_helper() -> None:
+    import threading
+
+    from . import npu
+    threading.Thread(target=npu.refresh).start()  # not a daemon: a command that ends sooner waits for it (~1 s)
+
+
 def serve(args: list[str], open_browser: bool = False) -> int:
     """Local API for the desktop app: one JSON line {port, token, version, pid} on stdout, then serve until SIGTERM."""
     import json
@@ -163,6 +170,7 @@ def serve(args: list[str], open_browser: bool = False) -> int:
     sock.listen(128)  # before the JSON line: a client that connects right away is queued, not refused
     token = secrets.token_urlsafe(32)
     app = create_app(token)
+    _refresh_helper()
     if "--exit-with-parent" in args:  # Kibo.app passes it
         import threading
         threading.Thread(target=exit_with_parent, args=(os.getppid(),), daemon=True).start()
@@ -217,18 +225,12 @@ def app(args: list[str]) -> int:
 
 
 def setup(args: list[str]) -> int:
-    from .config import DATA_DIR, PROFILES, VAULT
+    from . import npu
+    from .config import PROFILES, VAULT
     rc = 0
     # 1. Apple's on-device model helper (Neural Engine), macOS 26+ with Xcode command line tools.
-    swift = next((p for p in (PKG / "native" / "afm" / "afm.swift", PKG.parent / "native" / "afm" / "afm.swift") if p.exists()), PKG / "native" / "afm" / "afm.swift")
-    afm = DATA_DIR / "bin" / "afm"
-    if sys.platform == "darwin" and shutil.which("swiftc") and swift.exists():
-        afm.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(["swiftc", "-O", "-parse-as-library", str(swift), "-o", str(afm)],
-                           capture_output=True, text=True)
-        _say("✓ Neural Engine listo" if r.returncode == 0 else f"· Neural Engine no disponible: {r.stderr[-200:]}")
-    else:
-        _say("· Neural Engine: necesita macOS en Apple Silicon y swiftc (xcode-select --install). Opcional.")
+    why = npu.build()
+    _say("✓ Neural Engine listo" if not why else f"· Neural Engine no disponible: {why}")
     # 2. Local models.
     if "--descargar" in args:
         os.environ["HF_HUB_OFFLINE"] = "0"
@@ -293,6 +295,7 @@ def main() -> int:
             return app(argv[1:])
         if cmd == "setup":
             return setup(argv[1:])
+        _refresh_helper()
         if cmd == "core":
             from .core import main as core_main
             return core_main(argv[1:])
