@@ -75,9 +75,27 @@ def skill_text(skill: str) -> str:
     return out
 
 
-def build(skill: str, today: str) -> str:
+PREFS_CHARS = 1200
+
+
+def preferences() -> str:
+    """The «## Communication» section of wiki/preferences.md, and nothing else of it."""
+    try:
+        text = (VAULT / "wiki" / "preferences.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    m = re.search(r"^## Communication[ \t]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    body = m.group(1).strip()[:PREFS_CHARS] if m else ""
+    return ("Preferencias del owner (si chocan con lo anterior o con lo que pide ahora, manda eso):\n" + body
+            if body else "")
+
+
+def build(skill: str, today: str, prefs: bool = False) -> str:
+    """prefs: a chat answer (not the nightly close)."""
     sk = skill_text(skill)
     parts = [CORE, f"Hoy: {today}."]
+    if prefs and (own := preferences()):
+        parts.append(own)
     if sk:
         parts.append(f"Skill {skill}:\n{sk}")
     return "\n\n".join(parts)

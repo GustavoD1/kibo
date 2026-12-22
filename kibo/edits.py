@@ -62,8 +62,8 @@ class Staging:
     web: bool = False                     # written from web results: their [n] marks stay out of documents
     flat: bool = False                    # the app chat's files: loose files, no folders (the download needs it)
 
-    def target(self, rel: str) -> Path:
-        p = self.ws.resolve(rel)          # jail, privado/ and secret files, as for reading
+    def target(self, rel: str, literal: bool = False) -> Path:
+        p = self.ws.resolve(rel, literal)  # jail, privado/ and secret files, as for reading
         parts = p.relative_to(self.ws.root).parts
         if not parts or any(x in PROTECTED_DIRS for x in parts):
             raise Refused(f"{rel}: no escribo ahí")
@@ -82,10 +82,11 @@ class Staging:
             return self.changes[key].new
         return p.read_bytes() if p.exists() else None
 
-    def stage(self, rel: str, new: bytes) -> str:
+    def stage(self, rel: str, new: bytes, literal: bool = False) -> str:
+        """literal: a real path (OpenCode's), not one a model wrote."""
         if len(new) > MAX_WRITE:
             raise Refused(f"{rel}: demasiado grande para escribirlo")
-        p = self.target(rel)
+        p = self.target(rel, literal)
         key = self.ws.rel(p)
         if key in self.changes:
             self.changes[key].new = new
@@ -104,11 +105,11 @@ class Staging:
         hits = [self.ws.rel(p) for p in self.ws.walk(self.ws.root) if p.name.lower() == name.lower()][:5]
         return Refused(f"{rel}: no existe" + (f"; con ese nombre hay: {', '.join(hits)} (usa esa ruta)" if hits else ""))
 
-    def delete(self, rel: str) -> str:
-        p = self.ws.resolve(rel)
+    def delete(self, rel: str, literal: bool = False) -> str:
+        p = self.ws.resolve(rel, literal)
         if p.is_dir():
             return self.delete_folder(p, rel)
-        p = self.target(rel)
+        p = self.target(rel, literal)
         key = self.ws.rel(p)
         if key in self.changes and self.changes[key].created:  # proposed in this same answer: just withdraw it
             del self.changes[key]
@@ -775,6 +776,20 @@ def review(st: Staging) -> list[str]:
             yes.append(ch)
         else:
             ui.info(f"No toco {ch.rel}.")
+    still = []
+    for ch in yes:  # the answer can take a while: never write over what changed meanwhile
+        # shortcut: a folder to delete is not compared; hash its files if that ever bites
+        try:
+            now = st.ws.resolve(ch.rel, literal=True).read_bytes() if ch.folder is None else ch.old
+        except FileNotFoundError:
+            now = None
+        except OSError:  # a folder now, or not readable
+            now = False
+        if now != ch.old:
+            ui.warn(f"{ch.rel} ha cambiado desde que preparé la propuesta: no lo piso. Pídemelo otra vez.")
+        else:
+            still.append(ch)
+    yes = still
     if not yes:
         return []
     try:

@@ -21,8 +21,9 @@ import json
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
-from . import agent, delegate, executors, lang, memory, npu, planner, plans, server, ui
+from . import agent, delegate, executors, lang, memory, npu, planner, plans, projects, server, ui, worker
 from . import skills as skills_mod
 from .config import TOOLS_DIR, PROFILES, SAFETY_GB, VAULT
 from .router import EXPLICIT_WEB, LINK_RE, NO_WEB_RE, explicit_executor, local_first, route, split_steps, wants_web
@@ -34,11 +35,15 @@ def status() -> None:
     ui.status_table(memory.available_gb(), npu.available(), server.current(), PROFILES, SAFETY_GB)
 
 
-def record_feedback(text: str, sentiment: str, request: str | None = None) -> tuple[bool, str]:
+def record_feedback(text: str, sentiment: str, request: str | None = None,
+                    private: bool | None = None) -> tuple[bool, str]:
     """Attach the owner's correction or approval to Kibo's last action (learning-loop signal): (recorded, message)."""
     from vaultlib import today_str
     if not text.strip():
         return False, "Dime qué cambiar: /mal <qué hice mal>"
+    no = "En este chat no guardo comentarios: lleva notas de tus proyectos, que no salen de este Mac."
+    if delegate.private_chat if private is None else private:  # they go to the nightly analyst, maybe an external AI
+        return False, no
     log = VAULT / "raw" / "actions" / f"{today_str()}.jsonl"
     rows = [json.loads(l) for l in log.read_text().splitlines() if l.strip()] if log.exists() else []
     if request:  # feedback on a specific answer: the newest action with that request (a [core:…] tag may precede it)
@@ -47,7 +52,10 @@ def record_feedback(text: str, sentiment: str, request: str | None = None) -> tu
                         and re.sub(r"^\[core:[^\]]*\] ", "", r.get("request", "")).startswith(head)), None)
     else:
         lastrow = next((r for r in reversed(rows) if r.get("kind", "action") == "action"  # owner's turns, folder too
-                        and (not r.get("request", "").startswith("[") or r["request"].startswith("[core:"))), None)
+                        and (not r.get("request", "").startswith("[")
+                             or r["request"].startswith(("[core:", agent.PRIVATE_LOG)))), None)
+        if lastrow and lastrow["request"] == agent.PRIVATE_LOG:  # «kibo --mal …» right after a private turn
+            return False, no
     if not lastrow:
         return False, "No hay ninguna respuesta de hoy a la que asociar el comentario."
     subprocess.run([sys.executable, str(TOOLS_DIR / "log_action.py"), "feedback", "--ref", lastrow["ts"],
@@ -63,6 +71,9 @@ def feedback(text: str, sentiment: str) -> None:
 
 def offer_delegation(text: str, kind: str, session: agent.Session | None = None) -> str | None:
     """Delegation router: reuse first, then the default external AI (owner's yes, daily budget) or a manual one."""
+    if delegate.private_chat:
+        ui.warn(f"No lo delego: {delegate.PRIVATE}.")
+        return None
     with ui.thinking("Buscando si ya lo resolví antes…"):
         prev = delegate.find_previous(text)
     if prev:
@@ -111,6 +122,9 @@ def _same_skill(a, b) -> bool:
 def save_chat_flow(text: str, session: agent.Session) -> str | None:
     """«Guarda este chat en memoria»: raw/chats/ copy + wiki draft that cites it (sistema/skills/save-chat.md)."""
     from . import savechat
+    if session.private:
+        ui.warn(f"No lo guardo: {delegate.PRIVATE}.")
+        return None
     try:
         with ui.thinking("Guardando el chat en tu memoria…"):
             raw, wiki, err = savechat.save(session.log)
@@ -209,7 +223,7 @@ def create_skill_flow(text: str, editing: str = "", change: str = "") -> None:
     if not ui.interactive():
         ui.warn(("Cambiar" if editing else "Crear") + " skills necesita tu confirmación: pídemelo en el chat de Kibo.")
         return
-    ext = executors.default()
+    ext = None if delegate.private_chat else executors.default()
     who = ui.ask("¿Quién redacta la skill?  l = yo, en local (por defecto)"
                  + (f" · c = {ext.label}" if ext else ""), "l",
                  options=[("l", "Yo, en local"), *([("c", ext.label)] if ext else [])])
@@ -313,20 +327,25 @@ def plan_flow(goal: str, planner_name: str | None, session: agent.Session) -> st
         ui.warn("Planificar necesita tu confirmación: pídemelo en el chat de Kibo.")
         return None
     planner = executors.get(planner_name)
+    if planner and delegate.private_chat:
+        ui.warn(f"No se lo paso a {planner.label}: {delegate.PRIVATE}. Lo planifico yo en local.")
+        planner = None
     if planner and (not planner.automatic or not planner.available() or delegate.budget_left() <= 0):
         ui.warn(f"{planner.label} no puede planificar ahora; lo planifico yo en local.")
         planner = None
     if not planner:
         from .router import Route
         choice = agent.choose_profile(Route("plan", "complex", False, []))
-        ui.info(f"Planifico con {choice.profile.label}." + (f" {choice.note}" if choice.note else ""))
+        ui.info(f"Planifico con {choice.profile.label}.")
+        if choice.note:
+            ui.note_once(choice.note)
     files, folder = _folder_files(goal, session)
-    try:  # privacy gate + the vault excerpts that matter for this goal
-        ctx = delegate.build_briefing(goal, files=files, folder=folder)
+    try:  # privacy gate + the vault excerpts that matter for this goal (a private chat: nothing to gate)
+        excerpts = [] if delegate.private_chat else delegate.build_briefing(goal, files=files, folder=folder).excerpts
     except Exception as exc:  # noqa: BLE001
         ui.error(f"No planifico: {exc}")
         return None
-    context = "\n".join(ctx.excerpts) + (f"\nArchivos de «{folder}»:\n{files}" if files else "")
+    context = "\n".join(excerpts) + (f"\nArchivos de «{folder}»:\n{files}" if files else "")
     plan = _review_plan(goal, None, planner, context=context)
     if plan is None:
         ui.info("Descartado.")
@@ -393,6 +412,9 @@ def run_plan(plan, session: agent.Session) -> str | None:
                 s.status = "owner"
             _show_plan(plan)
             continue
+        if s.owner != plans.LOCAL and delegate.private_chat:
+            ui.warn(f"No se lo paso a {plans.label(s.owner)}: {delegate.PRIVATE}. Hago el paso {i + 1} en local.")
+            s.owner = plans.LOCAL
         _show_plan(plan, i)
         if s.owner != plans.LOCAL and ui.ask(f"Paso {i + 1}: ¿se lo paso a {plans.label(s.owner)}?  s = sí · n = no",
                                              "n", options=[("s", "Sí"), ("n", "No")]) not in YES:
@@ -419,13 +441,38 @@ def run_plan(plan, session: agent.Session) -> str | None:
 
 
 def handle(text: str, session: agent.Session, forced: str | None, force_skill: str | None = None) -> str | None:
+    with delegate.private(session.private):
+        return _handle(text, session, forced, force_skill)
+
+
+def _handle(text: str, session: agent.Session, forced: str | None, force_skill: str | None) -> str | None:
     """Split into steps (deterministic), then plan and run each one with only the tools it needs."""
     lang.set_for(text)  # answer in the language the owner used (default: kibo.toml)
     asked = plans.parse(text)
     if asked:  # «planifica X»: analysis, steps, owners and briefings; the owner approves each step
         return plan_flow(*asked, session)
+    said = worker.parse(text)
+    found = None if said else projects.parse(text)  # «Retomar» is for the note, whoever is picked in the selector
+    job = said or (text if forced == "opencode" and not found else None)
+    if job:
+        if session.folder:
+            out = worker.flow(job, session)
+            session.remember(text, out)
+            return out
+        if said:
+            ui.warn("OpenCode trabaja sobre una carpeta: abre una en Core y pídemelo ahí.")
+            return None
+    if forced == "opencode":  # only picked in the selector, with no folder: answer as usual
+        forced = None
+    if found:
+        out = projects.flow(found, session, text, forced, handle_one)
+        session.remember(text, out)
+        return out
     name, task = explicit_executor(text)
     ex = executors.get(name)
+    if ex and delegate.private_chat:
+        ui.warn(f"No lo envío a {ex.label}: {delegate.PRIVATE}. Lo hago en local.")
+        ex, text = None, task
     if ex and ex.automatic:  # "pídele a Claude que…": the owner already said yes, no extra question
         analysis = ""
         if local_first(text):  # «analízalo tú primero y luego pídele a Claude…»: my part first, then Claude's
@@ -465,6 +512,9 @@ def _folder_files(text: str, session: agent.Session | None) -> tuple[str, str]:
 
 def manual_prompt(ex: "executors.Executor", text: str, session: agent.Session | None = None, brief=None) -> None:
     """An AI without CLI (ChatGPT, Gemini… on the web): show the briefing, copy it; the answer comes back via raw/inbox."""
+    if delegate.private_chat:
+        ui.warn(f"No preparo nada para {ex.label}: {delegate.PRIVATE}.")
+        return
     if brief is None:
         try:
             files, folder = _folder_files(text, session)
@@ -524,6 +574,9 @@ LOCAL_PART = ("\n\n(Haz solo tu parte: el análisis o la propuesta que te pido. 
 def ask_external(ex: "executors.Executor", text: str, session: agent.Session | None = None,
                  kind: str = "general", analysis: str = "") -> str | None:
     """The owner picked this AI: send straight away (no extra question), within the daily budget."""
+    if delegate.private_chat:
+        ui.warn(f"No lo envío a {ex.label}: {delegate.PRIVATE}. Respondo en local.")
+        return None
     if not ex.available():
         ui.warn(f"{ex.label} no está instalado o está desactivado en kibo.toml. Respondo en local.")
         return None
@@ -554,13 +607,31 @@ YES_SEARCH = re.compile(r"^\W*(s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|po
 _FILL = r"s[ií]|vale|ok|claro|venga|dale|adelante|hazlo|por favor|pues|eso|b[uú]sca\w*|en internet|en la web|en google|te (lo )?estoy diciendo|te digo"
 BARE_YES = re.compile(rf"^\W*(({_FILL})\b\W*)+$", re.I)
 SEARCH_IT = re.compile(r"\b(b[uú]sca(lo|la|los|las|melo|mela)|search (for )?it|look it up)\b", re.I)
+# «genérame un .md de una skill» (2026-12-10): it invented its own format (and a «!sevilla» command)
+SKILL_WORD = re.compile(r"\bskills?\b", re.I)
+SKILL_FILE_NOTE = ("\n\n(Si es una skill de Kibo, el archivo empieza con este bloque y sigue con las instrucciones en "
+                   "texto claro, sin inventar comandos ni sintaxis: ---\nname: <kebab-case>\ndescription: \"<qué hace "
+                   "y cuándo usarla>\"\ntype: skill\nstatus: active\ntools: [\"read_note\", \"search\"]\n---\n"
+                   "\n# <Título>\n\n<instrucciones>. El comando es /<name>.)")
 # «¡Listo! He generado el archivo… Puedes descargarlo» with nothing made (2026-12-07): an answer cannot act
 CLAIM_RE = re.compile(r"\b(he (creado|generado|guardado|descargado|instalado|enviado)|se ha (creado|generado|guardado|"
                       r"descargado)|(ya )?puedes descargarl[oa])\b", re.I)
 
 
+def last_offer(answer: str) -> str:
+    """The question Kibo ended its last answer with («¿Busco en Goodreads o Amazon?»), if short enough to be one."""
+    qs = re.findall(r"[^.?!\n]*\?", answer or "")
+    offer = qs[-1].strip(" ¿?") if qs else ""
+    return offer if len(offer) <= 160 else ""
+
+
+_ahead = ThreadPoolExecutor(1, thread_name_prefix="ahead")
+
+
 def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu: bool = True,
-               local_only: bool = False, force_skill: str | None = None, docs: bool = True) -> str | None:
+               local_only: bool = False, force_skill: str | None = None, docs: bool = True,
+               from_note: bool = False) -> str | None:
+    """from_note: answer from the attached note alone (no folder, no web)."""
     r = route(text, force_skill)
     if local_only:  # Kibo's own part of a «tú primero, luego Claude» request: never offer to delegate it
         r.delegate = False
@@ -575,25 +646,37 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     if r.skill == "query-vault" and SKILLS_Q.search(text) and len(text.split()) <= 12:
         return list_skills_flow()
     ext = executors.get(forced)
+    if delegate.private_chat:
+        if ext:
+            ui.warn(f"No lo envío a {ext.label}: {delegate.PRIVATE}. Respondo en local.")
+            forced, ext = None, None
+        if r.delegate:
+            ui.warn(f"No lo delego: {delegate.PRIVATE}. Lo intento en local.")
+            r.delegate = False
+        if r.skill != "query-vault" and r.skill in planner.SKILL_TOOLS:  # they all write in the notes
+            ui.warn(f"No lo escribo en tus notas: {delegate.PRIVATE}. Pídemelo en un chat nuevo.")
+            return None
     r.docs = session.about_docs(text)
     ask = text + session.docs + DOC_NOTE if r.docs else text  # what the models get; routing reads only `text`
     from . import core
     if (docs and r.skill == "query-vault" and not ext and session.folder is None and session.files_dir
             and core.wants_write(text, session.doc_folder)):  # «créame un Word» in the app's chat (2026-12-05)
-        return core.document_in_chat(ask, session, forced)
-    if r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
+        return core.document_in_chat(ask + (SKILL_FILE_NOTE if SKILL_WORD.search(text) else ""), session, forced)
+    if not from_note and r.skill == "query-vault" and not ext and core.about_folder(text, session):  # about the open folder
         if ui.settings["details"]:
             ui.info(f"📁 Miro la carpeta: {session.folder.last_reason}")
         if forced == "npu":
             ui.info("Apple Intelligence no puede mirar archivos: uso un modelo local.")
         return core.answer_one(ask, session, forced)
     session.core_msgs = None  # what the folder run read is stale after a different kind of turn
+    weigh = r.skill == "query-vault" and r.weight == "routine"
     if r.delegate and ext:
         out = ask_external(ext, ask, session, "code")
         if out is not None:
             return out
     if r.delegate:
         return offer_delegation(ask, "code", session)
+    heavy = _ahead.submit(planner.is_complex, text) if weigh and not forced else None  # while it decides about the web
     if (ext or forced == "npu") and r.skill != "query-vault":
         ui.info(f"{ext.label if ext else 'Apple Intelligence'} no puede escribir en tus notas: "
                 "para esto decido yo el modelo.")
@@ -602,7 +685,12 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
     q0, a0 = session.turns[-1] if session.turns else ("", "")
     said_yes = bool(session.turns) and ((YES_SEARCH.match(text) and OFFERED_WEB.search(a0 or "")) or
                                         bool(SEARCH_IT.search(text)))
-    if said_yes and not ext and delegate.web_enabled():
+    if from_note:
+        pass
+    elif delegate.private_chat and (said_yes or wants_web(text) or LINK_RE.search(text)):
+        ui.info(delegate.NO_WEB)
+        r.no_web = "en este chat no se busca en internet"
+    elif said_yes and not ext and delegate.web_enabled():
         why_web = "me has dicho que lo busque"
     elif r.docs and not EXPLICIT_WEB.search(text):
         if not ext and r.skill == "query-vault" and delegate.web_enabled() and npu.beyond_doc(text):
@@ -630,7 +718,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             elif said_yes and BARE_YES.match(text):  # 2026-12-09: «Si buscalo» searched «Buscalo» itself
                 asked = [t for t in session.turns if not BARE_YES.match(t[0])]
                 q, a = asked[-2] if len(asked) > 1 else ("", "")
-                r.web = web.context(asked[-1][0] if asked else text, q, True, a)
+                topic = asked[-1][0] if asked else text
+                # 2026-12-10: «¿busco en Goodreads o Amazon?» → «sí»: the offer names where, or it repeats the search
+                r.web = web.context(f"{topic} {last_offer(a0)}".strip(), q, True, a)
             else:
                 r.web = web.context(text, q0, said_yes or session.follow_up(text), a0)
         if r.web:
@@ -664,13 +754,11 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             return out
         forced = None
     with ui.Timer() as t:
-        plan = None
-        if r.skill == "query-vault" and not forced:
+        if weigh and not forced:
             with ui.thinking("Pensando…"):
-                plan = planner.plan(text)
-            if plan and plan.weight == "complex" and r.weight == "routine":
-                r.weight = "complex"
-                r.reasons.append("npu: complex")
+                if heavy.result() if heavy else planner.is_complex(text):
+                    r.weight = "complex"
+                    r.reasons.append("npu: complex")
         if r.skill == "query-vault":
             r.tools = []  # notes are retrieved up front (agent.with_notes): one direct answer, no tool loops
         else:
@@ -680,7 +768,9 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         follow = session.follow_up(text)  # refers to earlier turns: needs the model that sees them
         if follow:
             r.reasons.append("sigue la conversación")
-        if (allow_npu and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
+        # only while no model is in memory: once it is, it answers better and starts writing sooner (2026-12-22)
+        if (allow_npu and server.current() is None
+                and r.skill == "query-vault" and r.weight == "routine" and not forced and not about_owner
                 and not r.no_vault and not r.think and not r.web and not r.no_web and not follow and not r.docs):
             with ui.thinking("Pensando…"):
                 npu_answer, _ = npu.answer_from_vault(text)
@@ -693,7 +783,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
         return npu_answer
     choice = agent.choose_profile(r, forced)
     if choice.note:
-        ui.info(choice.note)
+        ui.note_once(choice.note)
     loading = (server.current() or {}).get("profile") != choice.profile.name
     label = ui.MODEL_LABEL.get(choice.profile.name, choice.profile.name)
     trace = [f"skill: {r.skill} · {r.weight} · herramientas: {', '.join(r.tools) or 'ninguna (notas ya buscadas)'}",
@@ -727,7 +817,7 @@ def handle_one(text: str, session: agent.Session, forced: str | None, allow_npu:
             ui.info(ui.changes_line(changes) + " antes del fallo (/fuentes para verlos)")
             ui.last.changes = changes
         agent.log(text, f"Local run failed on {choice.profile.name}: {err}", [], "failed")
-    if not local_only and r.skill == "query-vault" and delegate.should_escalate(res.answer if res else None,
+    if not local_only and not delegate.private_chat and r.skill == "query-vault" and delegate.should_escalate(res.answer if res else None,
                                                                                 res is None):
         return offer_delegation(ask, "general", session)
     return res.answer if res else None
@@ -771,6 +861,12 @@ def voice_turn(session: agent.Session, forced: str | None, confirm=None) -> None
             return
         break
     got = text.strip()
+    if session.private:  # a saved dictation is read by the nightly close: here it is just a message
+        with server.model_lock():
+            out = handle(got, session, forced)
+        if out and ui.settings["speak"]:
+            voice.speak(out)
+        return
     text, kind = got, voice.classify(got)
     rel = voice.save_dictation(text, kind)
     link = f"[[{rel[:-3]}]]"
@@ -817,6 +913,11 @@ COMMANDS_APP = commands_app(None, with_skills=False)
 def run_line(text: str, session: agent.Session, folder, confirm=None) -> agent.Session:
     """One line from the owner: a /command or a turn. Returns the session (a new one after /nuevo).
     Shared by the terminal chat and the app; /salir, /ayuda, /limpiar and the /modelo picker stay terminal-only."""
+    with delegate.private(session.private):
+        return _run_line(text, session, folder, confirm)
+
+
+def _run_line(text: str, session: agent.Session, folder, confirm) -> agent.Session:
     cmd, _, rest = text.partition(" ")
     if cmd == "/estado":
         status()

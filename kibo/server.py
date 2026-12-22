@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import threading
@@ -39,26 +40,38 @@ def downloaded(model: str) -> bool:
     """The model's files are on this Mac (models load offline: one that is not here cannot start)."""
     from pathlib import Path
 
+    if model.endswith(".gguf"):
+        return Path(model).expanduser().is_file()
     from huggingface_hub import try_to_load_from_cache
     return Path(model).expanduser().is_dir() or isinstance(try_to_load_from_cache(model, "config.json"), str)
 
 
-def _ready() -> bool:
-    try:
-        urllib.request.urlopen(BASE_URL + "/models", timeout=2)
+def _ready(gguf: bool = False) -> bool:
+    try:  # llama-server answers 503 on /health while it loads
+        urllib.request.urlopen(f"http://{HOST}:{PORT}/health" if gguf else BASE_URL + "/models", timeout=2)
         return True
     except Exception:
         return False
 
 
+def _llama_server() -> str:
+    found = shutil.which("llama-server") or next(
+        (p for p in ("/opt/homebrew/bin/llama-server", "/usr/local/bin/llama-server") if os.path.exists(p)), None)
+    if not found:
+        raise RuntimeError("falta llama-server: brew install llama.cpp")
+    return found
+
+
 _lock_guard = threading.Lock()
 _lock_holders: list[object] = []  # one token per open model_lock() in this process
 _lock_file = None
+_starting = threading.Lock()  # one start at a time in this process
 
 
 @contextlib.contextmanager
-def model_lock():
-    """One user of the model across processes (flock); reentrant inside this process.
+def model_lock(wait: bool = True):
+    """One user of the model across processes (flock); reentrant inside this process. wait=False raises
+    BlockingIOError when another Kibo has it.
     Waits in short polls so the app's Stop (ui.check_cancel) and Ctrl+C both get through."""
     # Per-process reentrancy is safe only because the app's Runner runs one turn at a time.
     global _lock_file
@@ -75,6 +88,8 @@ def model_lock():
                         fcntl.flock(_lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         break
                     except BlockingIOError:
+                        if not wait:
+                            raise
                         if not said:
                             ui.info("Otro Kibo está usando el modelo; espero a que termine…")
                             said = True
@@ -163,26 +178,52 @@ def watchdog(pid: int | None = None) -> None:
             return
 
 
-def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None:
+def ensure(profile: Profile, timeout: float = 300, vision: bool = False, early: bool = False) -> None:
     """Make sure the server is up with this profile's model, restarting it to free the old one.
-    vision=True serves the same model with mlx_vlm.server (image turns) on the same port: never two models."""
+    vision=True serves the same model with mlx_vlm.server (image turns) on the same port: never two models.
+    early=True (agent.warm) never takes out another model: a turn may be using it."""
+    while not _starting.acquire(blocking=not early, timeout=-1 if early else 0.2):
+        if early:
+            raise RuntimeError("otro turno ya está cargando el modelo")
+        ui.check_cancel()  # agent.warm() is already loading it: wait for that one
+    try:
+        cur = current() if early else None
+        if cur and (cur["model"] != profile.model or cur.get("kind", "text") != "text"):
+            raise RuntimeError("ya hay otro modelo cargado")
+        _ensure(profile, timeout, vision)
+    finally:
+        _starting.release()
+
+
+def _ensure(profile: Profile, timeout: float, vision: bool) -> None:
     kind = "vision" if vision else "text"
-    name = "mlx_vlm.server" if vision else "mlx_lm.server"
+    gguf = profile.engine == "gguf"
+    if vision and gguf:  # before stopping the model that is loaded
+        raise RuntimeError(f"{profile.label} no puede ver fotos: hace falta un modelo de MLX")
+    name = "llama-server" if gguf else "mlx_vlm.server" if vision else "mlx_lm.server"
+    probe = (True,) if gguf else ()
     cur = current()
-    if cur and cur["model"] == profile.model and cur.get("kind", "text") == kind and _ready():
+    if cur and cur["model"] == profile.model and cur.get("kind", "text") == kind and _ready(*probe):
         return
+    binary = _llama_server() if gguf else ""  # before stopping the model that is loaded
     stop()
     STATE_DIR.mkdir(exist_ok=True)
-    # 8-bit KV cache past 2K tokens (about half the context memory) where the model supports it.
+    # 8-bit KV cache past 2K tokens, for photos only: with it mlx_lm.server stops keeping the instructions it already
+    # read, so every answer started 0.45 s later instead of 0.13-0.27, and it saved nothing (12K tokens: 8.3 GB at
+    # the peak with it, 7.8 without; Qwen3.5 9B, 2026-12-22).
     kv = ["--kv-bits", str(profile.kv_bits), "--quantized-kv-start", "2048"] if profile.kv_bits else []
-    if vision:
+    if gguf:
+        argv = [binary, "-m", os.path.expanduser(profile.model), "--host", HOST, "--port", str(PORT),
+                "-c", str(profile.context), "-ngl", "99", "--jinja", "-np", "1", "-fa", "on",
+                "-ctk", "q8_0", "-ctv", "q8_0", "--cache-ram", "2048"]  # MB of chats already read; its default is 8 GB
+    elif vision:
         argv = [str(PYTHON), "-m", "mlx_vlm.server", "--model", profile.model, "--host", HOST, "--port", str(PORT),
                 *kv]
     else:
         argv = [str(PYTHON), "-m", "mlx_lm", "server", "--model", profile.model, "--host", HOST, "--port", str(PORT),
                 # Bounded KV prompt cache: unbounded, it grew to ~4 GB and crashed the foco model (Metal OOM).
-                "--prompt-cache-size", "2", "--prompt-cache-bytes", str(1 << 30),
-                "--decode-concurrency", "1", "--prompt-concurrency", "1", *kv]
+                "--prompt-cache-size", "6", "--prompt-cache-bytes", str(1 << 30),
+                "--decode-concurrency", "1", "--prompt-concurrency", "1"]
     proc = subprocess.Popen(argv, stdout=open(LOG, "a"), stderr=subprocess.STDOUT, start_new_session=True)
     now = time.time()
     dog = subprocess.Popen([str(PYTHON), "-c", f"from kibo.server import watchdog; watchdog({proc.pid})"],
@@ -195,7 +236,7 @@ def ensure(profile: Profile, timeout: float = 300, vision: bool = False) -> None
     while time.time() - start < timeout:
         if proc.poll() is not None:
             raise RuntimeError(f"{name} exited; see {LOG}")
-        if _ready():
+        if _ready(*probe):
             return
         time.sleep(0.5)
     raise TimeoutError(f"{name} did not start in time")

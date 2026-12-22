@@ -46,6 +46,18 @@ def ask(text: str, instructions: str, timeout: float = 60) -> str:
     return proc.stdout.strip()
 
 
+def is_complex(request: str) -> bool:
+    """Analysis, plans, long writing. ~0.3 s; the planner it replaces also chose tools nobody used and took 1.2 s
+    (2026-12-22). False when the Apple model is not available or refuses the topic."""
+    if not available():
+        return False
+    try:
+        return subprocess.run([str(AFM), "--weight"], input=request[:2000], capture_output=True, text=True,
+                              timeout=10).stdout.strip() == "complex"
+    except Exception:  # noqa: BLE001
+        return False
+
+
 WEB_INSTRUCTIONS = """Decide whether a question can only be answered well with up-to-date information from the \
 internet. Answer WEB only when the answer depends on what is happening now or changed recently: news, recent events, \
 the latest products, models or versions, releases, current prices, weather, sports results, who currently holds a \
@@ -86,11 +98,16 @@ def beyond_doc(question: str) -> bool:
     (2026-12-07). False when the Apple model is not available: the answer says it is not in the document."""
     if not available():
         return False
-    try:
-        out = ask(f"{question.strip()[:600]} ->", DOC_Q_INSTRUCTIONS, timeout=10).upper()
-    except Exception:  # noqa: BLE001
-        return False
-    return "WEB" in out and "DOC" not in out
+    votes = []
+    for _ in range(3):  # 2026-12-10: one call flipped between searching and offering to search; two of three decide
+        try:
+            out = ask(f"{question.strip()[:600]} ->", DOC_Q_INSTRUCTIONS, timeout=10).upper()
+        except Exception:  # noqa: BLE001
+            return False
+        votes.append("WEB" in out and "DOC" not in out)
+        if len(votes) == 2 and votes[0] == votes[1]:
+            break
+    return sum(votes) * 2 > len(votes)
 
 
 def needs_web(question: str) -> bool:

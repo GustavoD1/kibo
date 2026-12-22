@@ -46,7 +46,7 @@ class Workspace:
     def resolve(self, rel: str, literal: bool = False) -> Path:
         """A path inside the folder, or Refused. Symlinks are resolved before the check. literal: a path Kibo
         itself stored (backups), taken as is."""
-        rel = (rel or ".").strip().strip("`'\"")
+        rel = rel if literal else (rel or ".").strip().strip("`'\"")
         head, _, rest = rel.replace("\\", "/").partition("/")
         if not literal and head == self.root.name and not (self.root / head).exists():
             rel = rest or "."  # «Documents/x.docx» inside ~/Documents means the folder itself (2026-12-03)
@@ -1082,7 +1082,11 @@ def web_for_document(text: str, folder) -> tuple[str, list[str] | None]:
     """A document about something current is written from today's web pages, not from what the model remembers
     (2026-12-05: «el Gobierno actual, liderado por el PSOE»). ("", None) when it is not one or the web is off."""
     from . import delegate, npu, router, ui, web
-    if not wants_write(text, folder) or not delegate.web_enabled():
+    if not wants_write(text, folder):
+        return "", None
+    if delegate.private_chat and router.wants_web(text):
+        ui.info(delegate.NO_WEB)
+    if not delegate.web_enabled():
         return "", None
     if router.KIBO_RE.search(text) and not router.LINK_RE.search(text):
         return "", None  # Kibo is this app: its notes say what it is, the web knows other Kibos
@@ -1134,7 +1138,7 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
     else:
         profile, note = pick_profile()
     if note:
-        ui.info(note)
+        ui.note_once(note)
     label = ui.MODEL_LABEL.get(profile.name, profile.label)
     cur = server.current() or {}
     # the vision server may hold the same Qwen3.5 repo: a folder turn needs mlx_lm.server and its tools
@@ -1151,7 +1155,8 @@ def answer_one(text: str, session, forced_profile: str | None = None) -> str | N
             folder.staging.clear()
             folder.staging.web = bool(web_block)
             run = folder.agent_for(profile).run_sync
-            res = run(folder.note + text + web_block + lang.hint(always=True), usage_limits=_limits(),
+            live = {"event_stream_handler": kagent.show_live} if ui.streams() else {}
+            res = run(folder.note + text + web_block + lang.hint(always=True), usage_limits=_limits(), **live,
                       message_history=session.core_msgs or session.messages() or None)
             if wants_write(text, folder) and not folder.staging.changes and not _wrote(res):
                 st.update("[dim]Preparando el cambio…[/]")  # it described the file instead of proposing it

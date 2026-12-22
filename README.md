@@ -19,6 +19,10 @@ Kibo is a "foreman": it does the everyday work itself, for free and in private, 
 - **Current questions** («¿qué ha pasado hoy con…?»): it searches the web, reads a few pages and cites them.
 - **Delegation with a budget**: «pídele a Claude que…» sends a short, privacy-checked briefing to an external AI;
   «planifica X» splits a goal into steps and decides who does each one.
+- **Your projects, where you left them**: «¿por dónde íbamos con…?» reads that project's note with a local model and
+  tells you the next step. That chat stays on your Mac: it cannot be sent to an external AI or to the web.
+- **Code work by OpenCode, locked up**: «pídele a OpenCode que…» gives it a copy of the folder and a local model;
+  what it changes comes back as proposals.
 - **Voice**: dictation (Ctrl+R) and answers read aloud (Ctrl+T), all on your Mac.
 - **It learns**: your corrections (`/mal`) become preference proposals, a nightly close digests the day, and
   repeated tasks become skills. Nothing changes its rules without your approval.
@@ -28,8 +32,8 @@ Kibo is a "foreman": it does the everyday work itself, for free and in private, 
 | Piece | What it does |
 |---|---|
 | **Kibo Core** (`kibo`) | The terminal chat. Run inside a folder, it also works on that folder. |
-| **Local models by role** | `diario` (fast), `foco` (the strongest that fits) and optionally `code`. One is picked per request from free RAM and how hard the task is. They are served with [MLX](https://github.com/ml-explore/mlx-lm), one at a time, and unloaded when idle. |
-| **Apple Neural Engine** (optional) | Apple's on-device model works out what a sentence needs (web, folder, plan) and answers simple questions without extra RAM. WhisperKit transcribes your voice. |
+| **Local models by role** | `diario` (fast), `foco` (the strongest that fits) and optionally `code`. One is picked per request from free RAM and how hard the task is. They are served with [MLX](https://github.com/ml-explore/mlx-lm) or, for a `.gguf` file, with [llama.cpp](https://github.com/ggml-org/llama.cpp), one at a time, and unloaded when idle. |
+| **Apple Neural Engine** (optional) | Apple's on-device model works out what a sentence needs (web, folder, plan) and answers simple questions without extra RAM. On macOS 26 or newer the system also transcribes your voice. |
 | **The vault** | Your memory: `wiki/` (what Kibo knows, with sources), `raw/` (your sources, untouched, and dictations), `diario/`, `propuestas/` (what Kibo asks you to approve) and `sistema/` (rules, skills, templates). `privado/` is never read. |
 | **Skills** | Markdown procedures in `sistema/skills/`. The basic ones come included: ingest a source, answer from the vault, daily close, weekly reflection, onboarding («conóceme»), research proposals, delegation, and **create-skill** to make new ones. |
 | **External AIs** | Configured in `kibo.toml`. They never see your vault: only a short briefing with a few excerpts, after a privacy check and your yes. |
@@ -47,15 +51,19 @@ CLI if you open them in the vault.
 | macOS | 14 (Sonoma) or newer | macOS 26 with Apple Intelligence turned on enables the Neural Engine features |
 | [uv](https://docs.astral.sh/uv/) | yes | installs Kibo and its own Python 3.13 |
 | git | yes | the vault is a git repository (it comes with the Xcode command line tools) |
-| [Homebrew](https://brew.sh) | recommended | the easy way to install uv and the dictation tool |
+| [Homebrew](https://brew.sh) | recommended | the easy way to install uv |
 
 Optional:
 
 - **Xcode command line tools** (`xcode-select --install`): git, and the compiler for the Neural Engine helper.
-- **whisperkit-cli** (`brew install whisperkit-cli`): dictation. It downloads Whisper (~630 MB) the first time.
+- **whisperkit-cli** (`brew install whisperkit-cli`): dictation on macOS 14 and 15, or in a language macOS has not
+  downloaded. On macOS 26 or newer Kibo uses the system's own recognizer, which writes while you speak; WhisperKit
+  downloads Whisper (~630 MB) and takes a minute or two to get ready the first time.
 - **[Obsidian](https://obsidian.md)**: to browse and edit the vault as a wiki and tick proposals.
-- **An external AI CLI**, logged in: `claude` (Claude Code), `codex` or `gemini`. Without one, Kibo can still
-  prepare a prompt for you to paste into any web chat.
+- **An external AI CLI**, logged in: `claude` (Claude Code), `codex`, `gemini` or `agy` (Antigravity). Without one,
+  Kibo can still prepare a prompt for you to paste into any web chat.
+- **llama.cpp** (`brew install llama.cpp`): to use `.gguf` models. **OpenCode** (`brew install opencode`): for code work
+  on a folder; it needs a `.gguf` model in the `code` role.
 
 ## Getting started
 
@@ -88,7 +96,7 @@ Optional:
 5. **Optional extras:**
 
    ```bash
-   brew install whisperkit-cli        # dictation (Ctrl+R)
+   brew install whisperkit-cli        # dictation (Ctrl+R) before macOS 26
    kibo setup --nightly 22:30         # nightly close every day at 22:30 (launchd)
    ```
 
@@ -108,8 +116,19 @@ vault).
 ### Configuration
 
 Everything lives in `kibo.toml` in your vault, with comments: the models per role, the external AIs
-(`[executors.*]`), the daily limit of calls to them (`[delegation] daily_limit`), web answers (`[web]`) and the
-voice (`[voice]`). Kibo reads it on every start.
+(`[executors.*]`), the daily limit of calls to them (`[delegation] daily_limit`), web answers (`[web]`), the voice
+(`[voice]`) and your projects (`[projects]`). Kibo reads it on every start.
+
+**Projects.** By default they are the notes in `wiki/projects/`. To use other folders of Markdown notes (one note per
+project), and to say where each project lives:
+
+```toml
+[projects]
+notes = "~/my-notes"          # a folder, or a list of folders
+
+[projects.folders]
+my-app = "~/code/my-app"       # note name (without .md) = its folder
+```
 
 ## Everyday use
 
@@ -153,6 +172,16 @@ A `KIBO.md` file in a folder gives Kibo standing instructions for that folder.
 | 64 GB | Qwen3.5 9B | Qwen3.5 35B-A3B | Qwen3 Coder Next |
 | 96 GB+ | Qwen3.5 9B | Qwen3.5 122B-A10B | Qwen3 Coder Next |
 
+**A GGUF model** works in any role: give the path of the file, and Kibo serves it with `llama-server` instead of MLX.
+
+```toml
+[models.code]
+model = "~/models/some-model-Q4_K_M.gguf"
+gb = 8                # peak memory, measured or estimated
+label = "Some model"
+context = 32768       # the default for .gguf
+```
+
 Only the 24 GB values for Qwen3.5 9B and Gemma 4 26B are measured; the rest are estimates. PRs with measurements
 are welcome.
 
@@ -165,6 +194,7 @@ Configured in `kibo.toml` under `[executors.<name>]`:
 | `claude-code` | Claude Code (Pro/Max) | `claude -p` from an empty folder, real token usage, optional web search |
 | `codex-cli` | OpenAI Codex | `codex exec`, read-only sandbox *(untested)* |
 | `gemini-cli` | Gemini CLI | `gemini -p` *(untested)* |
+| `agy-cli` | Gemini through Antigravity's CLI | `agy -p` inside `sandbox-exec`: it cannot read your files, write outside its own state or open apps. macOS only. `model` picks one |
 | `manual` | ChatGPT, Gemini or Claude on the web | Shows the prompt and copies it to your clipboard |
 
 ## Safety
@@ -179,6 +209,12 @@ Configured in `kibo.toml` under `[executors.<name>]`:
 - **The vault has rules in code** (the vault guard): the agent writes only drafts in `wiki/` and proposals in
   `propuestas/`, your sources in `raw/` are never changed, and `privado/` does not exist for it.
 - **The web** is used to answer your questions; queries carry only the topic, never personal data.
+
+- **OpenCode works in a cage** (`sandbox-exec`, macOS only). It gets a copy of the folder without secret files or
+  `.git/`, a clean environment and no internet: only the local model's port. It can run commands there, such as your
+  tests, but it cannot read the rest of your files, write outside its copy, open apps or stop other programs. Its
+  changes are shown to you like any other, and a file you changed meanwhile is left alone.
+- **Chats with project notes from outside the vault stay local**: no external AI, no web search.
 
 Found a way around any of this? Report it privately: see [SECURITY.md](SECURITY.md).
 
@@ -203,6 +239,7 @@ uv sync
 uv run pytest                         # fast tests, no models
 uv run python tests/live_smoke.py     # the chat with the real models and the web (Claude is simulated)
 uv run python tests/live_edits.py     # folder mode: creates, edits and deletes files in a temporary copy
+uv run python tests/live_worker.py    # OpenCode in its cage fixes a planted bug (needs a .gguf in [models.code])
 uv tool install --python 3.13 --editable . --force   # use your checkout as the `kibo` command
 ```
 
@@ -267,8 +304,17 @@ Without the app, `kibo serve` prints one JSON line (`{"port", "token", "version"
 
 What the interface has:
 
-- **Chat:** answers with the model, time, sources and 👍/👎 feedback; photos and files attached with the clip or by
-  dragging them in; dictation; `/` opens the command menu; Parar stops a turn.
+- **Buscar (⌘K):** one box for pages, projects, chats (archived ones too) and the notes of your vault and your project
+  folders. What is not there goes to a new chat as a question, written but not sent. `privado/` is never searched.
+- **Hoy**, before you write: who can work right now, where you left each project, and the proposals waiting for you.
+- **Proyectos:** every project with its next step and what git has halfway (files without a commit, commits not pushed).
+  «Retomar» asks where it was left. The name opens its page: the note, its chats, and «Trabajar en la carpeta» (a Core
+  session), «Finder» and «Terminal».
+- **IAs:** the local models, Apple Intelligence, OpenCode and the external AIs: what each is for, whether it can
+  answer now (and how much memory is missing), and today's use.
+- **Chat:** answers written as the model thinks them, with who gave them, time, sources and feedback; photos and files
+  attached («+») or dragged in; dictation that writes while you speak; `/` opens the command menu; Parar stops a turn
+  and keeps what was written. The model starts loading with your first letter, not when you press Enter.
 - **Each chat's «⋯» menu:** Renombrar, Archivar (archived chats move to «Archivados», where you can bring them
   back), Guardar en memoria and Eliminar. «Guardar en memoria» (or saying «guarda este chat en memoria») copies the
   conversation to `raw/chats/` once and writes a draft in `wiki/syntheses/` with what was decided and what is pending,
@@ -277,8 +323,8 @@ What the interface has:
   answer, not text, needs JavaScript) is said, not invented.
 - **Core:** a session on a folder (typed, or picked with «Elegir…» in the app), its file tree, each proposed change as a card with Aplicar, Rechazar
   and Aplicar todos, «Deshacer último cambio» and Plan.
-- **Skills, Planes and Propuestas:** install or discard the skills Kibo proposes, add your own (by hand or with
-  Kibo), follow your plans, and approve or reject proposals with an optional note.
+- **Skills and Propuestas:** install or discard the skills Kibo proposes, add your own (by hand or with
+  Kibo), and approve or reject proposals with an optional note.
 - **Ajustes:** Automático, Claro or Oscuro; web search on or off; read aloud; show how Kibo decides; the installed
   version with «Buscar actualizaciones»; and the space your chats use, with «Borrar todos».
 - **Updates:** when a newer release is out (checked at start and every 6 hours, never in a development copy), a
@@ -290,7 +336,8 @@ It listens only on `127.0.0.1`. Every `/api/*` route and the `/api/events` WebSo
 Photos you attach are understood on this Mac by the same Qwen3.5 model, served by `mlx_vlm.server`. They are
 shrunk to 1024 px on the longest side and never sent out.
 
-Working on the interface (React + TypeScript + Vite in `kibo/app/web/`):
+Working on the interface (React + TypeScript + Vite in `kibo/app/web/`; its look is described in
+[docs/design-system.md](docs/design-system.md)):
 
 ```bash
 uv run kibo serve                                 # note its port and token
@@ -306,10 +353,10 @@ parts already sit behind small seams:
 
 | Part | macOS (today) | Windows / Linux (planned) |
 |---|---|---|
-| Local models | MLX (`mlx_lm.server`; `mlx_vlm.server` for photos) | llama.cpp `llama-server` with GGUF models (same OpenAI-compatible API) |
+| Local models | MLX (`mlx_lm.server`; `mlx_vlm.server` for photos) | llama.cpp `llama-server` with GGUF models (already works on macOS) |
 | Semantic search | EmbeddingGemma on MLX | the same model as GGUF, or sentence-transformers |
 | On-device assistant | Apple Intelligence (Neural Engine) | not available: the small local model takes its place |
-| Dictation | WhisperKit | whisper.cpp / faster-whisper |
+| Dictation | macOS's recognizer (`SpeechTranscriber`), WhisperKit as a fallback | whisper.cpp / faster-whisper |
 | Voice | Piper | Piper |
 | Nightly close | launchd | Task Scheduler / systemd timer |
 | RAM detection, clipboard, photo resizing | sysctl, pbcopy, sips | psutil, clip.exe / wl-copy / xclip, Pillow |

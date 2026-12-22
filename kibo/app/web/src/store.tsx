@@ -3,7 +3,7 @@ import { api } from "./api";
 import { connectEvents, type KiboEvent } from "./events";
 
 export type Mode = "chat" | "core";
-export type View = "chat" | "skills" | "proposals" | "settings";
+export type View = "chat" | "projects" | "team" | "skills" | "proposals" | "settings" | "note";
 export type ChatSummary = { id: string; title: string; updated: number; folder: string | null; archived?: boolean };
 export type Chat = ChatSummary & { mode: Mode; messages: any[]; turns: any[] };
 export type Status = {
@@ -18,6 +18,7 @@ export type State = {
   chats: Record<Mode, ChatSummary[]>;
   currentChat: Chat | null;
   view: View;
+  note: string | null; // the note open in the "note" view (find.py ids)
   turn: { id: string | null; chat: string | null; events: KiboEvent[]; running: boolean };
   status: Status | null;
   pendingProposals: number;
@@ -35,6 +36,7 @@ export type Action =
   | { type: "chat_reloaded"; chat: Chat }
   | { type: "auth_lost" }
   | { type: "view"; view: View }
+  | { type: "note"; id: string }
   | { type: "turn"; id: string; chat?: string }
   | { type: "turn_clear" }
   | { type: "event"; event: KiboEvent }
@@ -46,7 +48,7 @@ export type Action =
   | { type: "sent"; chat: string; text: string; files: string[] };
 
 export const initial: State = {
-  settings: null, mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat",
+  settings: null, mode: "chat", chats: { chat: [], core: [] }, currentChat: null, view: "chat", note: null,
   turn: { id: null, chat: null, events: [], running: false }, status: null, pendingProposals: 0, usageBytes: 0, pending: null, orphans: {}, draft: null, authLost: false,
 };
 
@@ -59,6 +61,7 @@ export function reduce(s: State, a: Action): State {
     case "chat_reloaded": return s.currentChat?.id === a.chat.id ? { ...s, currentChat: a.chat } : s; // never moves the owner
     case "auth_lost": return { ...s, authLost: true };
     case "view": return { ...s, view: a.view };
+    case "note": return { ...s, view: "note", note: a.id };
     case "turn": {
       if (a.id === s.turn.id) return s; // already tracked (status adoption racing the POST, StrictMode re-run)
       const { [a.id]: early = [], ...orphans } = s.orphans;
@@ -76,7 +79,9 @@ export function reduce(s: State, a: Action): State {
         for (const k of Object.keys(orphans).slice(0, -5)) delete orphans[k];
         return { ...s, orphans };
       }
-      return { ...s, turn: { ...s.turn, events: [...s.turn.events, a.event], running: a.event.type === "done" ? false : s.turn.running } };
+      const live = a.event.type === "partial" || a.event.type === "voice_partial"; // each one replaces the one before
+      const before = live ? s.turn.events.filter((e) => e.type !== a.event.type) : s.turn.events;
+      return { ...s, turn: { ...s.turn, events: [...before, a.event], running: a.event.type === "done" ? false : s.turn.running } };
     case "draft": return { ...s, draft: a.text };
     case "status": return { ...s, status: a.status };
     case "proposals": return { ...s, pendingProposals: a.count };
@@ -191,4 +196,15 @@ export async function loadProposals<T = unknown>(dispatch: Dispatch<Action>): Pr
   const p = await api<T[]>("/api/proposals");
   dispatch({ type: "proposals", count: p.length });
   return p;
+}
+
+let opening = 0;
+/** Opens a chat of either mode; leaving the one on screen cancels its pending question. The last one asked for wins. */
+export async function openChat(dispatch: Dispatch<Action>, state: State, id: string, mode: Mode = state.mode) {
+  const n = ++opening;
+  if (id !== state.currentChat?.id) await dropQuestion(state.turn);
+  const chat = await api<Chat>(`/api/chats/${id}`);
+  if (n !== opening) return;
+  if (mode !== state.mode) dispatch({ type: "mode", mode });
+  dispatch({ type: "chat", chat });
 }

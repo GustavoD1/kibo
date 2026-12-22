@@ -19,7 +19,7 @@ export type KiboEvent = Base &
         options: { key: string; label: string }[] | null;
       }
     | { type: "changes"; changes: string[] }
-    | { type: "voice_text"; text: string }
+    | { type: "partial" | "voice_partial" | "voice_text"; text: string } // the partial ones carry the whole text so far
     | { type: "voice_level"; level: number; spoke: boolean }
     | { type: "done"; stopped: boolean }
   );

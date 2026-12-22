@@ -109,8 +109,32 @@ describe("Composer", () => {
     act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "voice_level", level: 0.8, spoke: true } as any }));
     expect(screen.getByPlaceholderText(/Te escucho/)).toBeTruthy();
     expect(document.querySelectorAll(".meter i.on").length).toBe(1);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Terminar de dictar" })); // Enter ends it, never discards it
     fireEvent.click(screen.getByRole("button", { name: "Terminar de dictar" }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/voice/finish" && c.init?.method === "POST")).toBe(true));
+  });
+
+  it("writes what you say while you say it, after what was there", async () => { // 2026-12-22: «no me transcribe nada»
+    show();
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "antes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Dictar" }));
+    await screen.findByPlaceholderText("Escuchando… habla cuando quieras");
+    act(() => push({ type: "event", event: { seq: 1, turn: "v1", type: "voice_partial", text: "hola" } as any }));
+    expect(box.value).toBe("antes hola");
+    act(() => push({ type: "event", event: { seq: 2, turn: "v1", type: "voice_partial", text: "Hola, Kibo" } as any }));
+    expect(box.value).toBe("antes Hola, Kibo");
+    act(() => push({ type: "event", event: { seq: 3, turn: "v1", type: "voice_text", text: "Hola, Kibo." } as any }));
+    await waitFor(() => expect(box.value).toBe("antes Hola, Kibo."));
+    expect(box.readOnly).toBe(false);
+  });
+
+  it("the first letter gets the model ready, once", async () => {
+    show();
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "h" } });
+    fireEvent.change(box, { target: { value: "ho" } });
+    expect(calls.filter((c) => c.url === "/api/warm").length).toBe(1);
   });
 
   it("a second dictation is added after what is already in the box", async () => {

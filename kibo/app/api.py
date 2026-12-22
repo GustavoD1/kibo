@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import importlib.metadata
 import json
+import math
+import os
 import re
 import secrets
 import shutil
@@ -12,6 +14,7 @@ import subprocess
 import sys
 import threading
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -21,11 +24,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from .. import config, core, memory, npu, skills, ui
+from .. import config, core, delegate, executors, memory, npu, projects, skills, ui, worker
 from .. import version as kibo_version
 from .. import server as model_server
 from ..planner import TOOL_DESC
-from . import chats, library, update
+from . import chats, find, library, update
 from .runner import Busy, Runner
 
 WEB = Path(__file__).parent / "web"
@@ -50,6 +53,10 @@ class SkillSwitch(BaseModel):
 class SkillText(BaseModel):
     text: str
     filename: str = ""
+
+
+class OpenProject(BaseModel):
+    where: str
 
 
 class Message(BaseModel):
@@ -81,6 +88,10 @@ class Upgrade(BaseModel):
 class Answer(BaseModel):
     id: str
     value: str
+
+
+class Warm(BaseModel):
+    chat: str = ""
 
 
 class Voice(BaseModel):
@@ -134,6 +145,28 @@ def ask_save_path(name: str) -> Path | None:
     raise OSError(r.stderr.strip() or "osascript falló")
 
 
+def git_state(folder: Path) -> dict | None:
+    """Branch, changed or untracked files and commits not pushed; None if git fails or takes too long."""
+    cmd = ["git", "-c", "core.fsmonitor=false", "-C", str(folder), "status", "--porcelain=v2", "--branch"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=5,
+                           env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode:
+        return None
+    lines = r.stdout.splitlines()
+    head = dict(line[2:].split(" ", 1) for line in lines if line.startswith("# "))
+    ab = head.get("branch.ab")  # absent without an upstream
+    return {"branch": head.get("branch.head", ""), "changed": sum(not line.startswith("# ") for line in lines),
+            "unpushed": int(ab.split()[0]) if ab else None}
+
+
+def project_folder(p: projects.Project) -> Path | None:
+    ok = p.folder and p.folder.is_dir() and not projects._private_path(p.folder)
+    return p.folder if ok else None
+
+
 def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     queues: set[asyncio.Queue] = set()
     loop_box: list[asyncio.AbstractEventLoop] = []
@@ -157,6 +190,8 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         with lock:
             seq[0] += 1
             ev = {**ev, "seq": seq[0]}
+            if recent and ev["type"] == recent[-1]["type"] and ev["type"] in ("partial", "voice_partial"):
+                recent.pop()  # each one carries the whole text: the last is enough for whoever reconnects
             recent.append(ev)
             if loop_box:
                 for q in list(queues):
@@ -197,7 +232,67 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
 
     @api.get("/models")
     def models():
-        return [{"key": k, "label": v[0]} for k, v in ui.MODELS.items()]
+        return [{"key": k, "label": v[0], "folder_only": k == "opencode"} for k, v in ui.MODELS.items()]
+
+    @api.get("/team")
+    def team():
+        cur = model_server.current() or {}
+        free = memory.available_gb()
+        usable = free + (cur.get("est_gb") or 0.0)  # the loaded model is freed on a switch
+        models = []
+        for p in config.PROFILES.values():
+            missing = max(0.0, p.est_gb + config.SAFETY_GB - usable)
+            models.append({"key": p.alias, "role": p.name, "label": p.label, "gb": p.est_gb, "engine": p.engine,
+                           "downloaded": model_server.downloaded(p.model), "fits": missing == 0,
+                           "missing_gb": math.ceil(missing * 10) / 10, "loaded": cur.get("model") == p.model, "note": p.note,
+                           "desc": ui.ROLE_DESC.get(p.name, p.description)})
+        external = []
+        for e in executors.EXECUTORS.values():
+            calls, tokens = delegate.executor_today(e.name)
+            external.append({"key": e.name, "label": e.label, "automatic": e.automatic, "available": e.available(),
+                             "plan": e.plan, "calls_today": calls, "tokens_today": tokens})
+        ok, reason = worker.available()
+        code = config.PROFILES.get("code")
+        return {"free_gb": round(free, 1), "models": models, "apple": {"available": npu.available()},
+                "external": external, "worker": {"key": "opencode", "label": "OpenCode", "available": ok,
+                                                 "reason": reason, "model": code.label if code else None}}
+
+    @api.get("/projects")
+    def project_list():
+        return [{"slug": p.slug, "title": p.title, "status": p.status, "updated": p.updated, "summary": p.summary,
+                 "next": p.next, "folder": str(f) if (f := project_folder(p)) else None,
+                 "private": p.private, "note": find.note_id(p.path)} for p in projects.load()]
+
+    @api.get("/projects/git")
+    def project_git():
+        folders = {p.slug: f for p in projects.load()
+                   if p.status != "done" and (f := project_folder(p)) and (f / ".git").exists()}
+        unique = list(set(folders.values()))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            states = dict(zip(unique, pool.map(git_state, unique)))
+        return {slug: states[f] for slug, f in folders.items() if states[f]}
+
+    @api.post("/projects/{slug}/open")
+    def open_project(slug: str, b: OpenProject):
+        if b.where not in ("finder", "terminal"):
+            raise ValueError("where: finder o terminal")
+        folder = next((project_folder(p) for p in projects.load() if p.slug == slug), None)
+        if not folder:
+            raise KeyError(slug)
+        if sys.platform != "darwin":
+            raise ValueError("Abrir carpetas desde Kibo solo funciona en macOS")
+        app_args = ["-a", "Terminal"] if b.where == "terminal" else []
+        if subprocess.run(["open", *app_args, str(folder)], check=False).returncode:
+            raise ValueError("No he podido abrir la carpeta")
+        return {"ok": True}
+
+    @api.get("/search")
+    def search(q: str = ""):
+        return find.search(q)
+
+    @api.get("/note")
+    def note(id: str):
+        return find.note(id)
 
     @api.get("/commands")
     def commands(folder: int = 0):
@@ -298,13 +393,13 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
         positive = b.sentiment in ("bien", "positive")
         if not b.text.strip():  # feedback() records nothing without text
             raise ValueError("Dime qué te ha gustado" if positive else "Dime qué cambiar")
-        request = None
+        request, chat = None, chats.load(chat_id)
         if b.index is not None:
-            msgs = chats.load(chat_id).messages
+            msgs = chat.messages
             if not (0 < b.index < len(msgs) and msgs[b.index]["role"] == "kibo" and msgs[b.index - 1]["role"] == "user"):
                 raise ValueError("Ese mensaje no es una respuesta de Kibo")
             request = msgs[b.index - 1]["text"]
-        ok, msg = record_feedback(b.text, "positive" if positive else "negative", request)
+        ok, msg = record_feedback(b.text, "positive" if positive else "negative", request, chat.private)
         return {"ok": ok, "message": msg}
 
     @api.post("/chats/{chat_id}/speak")
@@ -330,6 +425,11 @@ def create_app(token: str, runner: Runner | None = None) -> FastAPI:
     @api.post("/answer")
     def answer(b: Answer):
         return {"ok": runner.answer(b.id, b.value)}
+
+    @api.post("/warm")
+    def warm(b: Warm):
+        runner.warm(b.chat)
+        return {"ok": True}
 
     @api.post("/voice")
     def voice(b: Voice):

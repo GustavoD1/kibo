@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import FileTree from "./FileTree";
 import { useKibo } from "./store";
-import Thread from "./Thread";
 import "./core.css";
 
-/** Thread, plus the folder's file tree on the right in Core. */
-export default function CoreView() {
+/** The conversation, plus the folder's file tree on its right in Core. */
+export default function CoreView({ children }: { children?: ReactNode }) {
   const { state } = useKibo();
   const chat = state.currentChat;
   const [changes, setChanges] = useState<string[]>([]);
@@ -27,7 +26,7 @@ export default function CoreView() {
   useEffect(() => { if (done) setRefresh((n) => n + 1); }, [done, state.turn.id]);
   return (
     <div className="coreview">
-      <Thread />
+      {children}
       {state.mode === "core" && chat && <FileTree chat={chat.id} changes={changes} refresh={refresh} />}
     </div>
   );

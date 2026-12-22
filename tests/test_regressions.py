@@ -880,7 +880,7 @@ def _doc_turns(monkeypatch):
     monkeypatch.setattr(npu, "needs_web", lambda q: True)  # the worst case: the sentence alone looks current
     monkeypatch.setattr(npu, "beyond_doc", lambda q: False)
     monkeypatch.setattr(npu, "answer_from_vault", lambda q: pytest.fail("the Apple model has not seen the document"))
-    monkeypatch.setattr(chat.planner, "plan", lambda q: None)
+    monkeypatch.setattr(chat.planner, "is_complex", lambda q: False)
     monkeypatch.setattr(chat.server, "ensure", lambda p: None)
     monkeypatch.setattr(chat.delegate, "should_escalate", lambda *a: False)
     monkeypatch.setattr(agent, "log", lambda *a, **k: None)
@@ -1052,3 +1052,52 @@ def test_a_web_skill_answers_without_logging_tools(monkeypatch):
                                                 {"name": "notas", "tools": ["read_note", "log_action"]}])
     assert planner.allowed("web-hoy", planner.tools_for("web-hoy")) == []
     assert planner.tools_for("notas") == ["read_note"]
+
+
+def test_last_offer_names_where_to_search():
+    """2026-12-10: «¿Busco en Goodreads o Amazon?» → «sí» searched the same thing again."""
+    from kibo.__main__ import last_offer
+    assert last_offer("No viene en el documento. ¿Busco en Goodreads o Amazon?") == "Busco en Goodreads o Amazon"
+    assert last_offer("Es de Harari.") == ""
+    assert last_offer("x " * 200 + "?") == ""
+
+
+def test_note_once_ignores_numbers(capsys):
+    from kibo import ui
+    ui._noted.clear()
+    ui.note_once("Aviso: solo 2.2 GB libres; el modelo diario puede ir lento.")
+    ui.note_once("Aviso: solo 2.1 GB libres; el modelo diario puede ir lento.")
+    ui.note_once("Otro aviso distinto.")
+    out = capsys.readouterr().out
+    assert out.count("GB libres") == 1 and "Otro aviso" in out
+
+
+def test_beyond_doc_majority_vote(monkeypatch):
+    from kibo import npu
+    monkeypatch.setattr(npu, "available", lambda: True)
+    for answers, want in ([["WEB", "DOC", "WEB"], True], [["DOC", "WEB", "DOC"], False], [["WEB", "WEB"], True]):
+        it = iter(answers)
+        monkeypatch.setattr(npu, "ask", lambda *a, **k: next(it))
+        assert npu.beyond_doc("¿qué puntuación tiene este libro?") is want
+
+
+def test_web_prompt_forbids_vague_figures():
+    from kibo import web
+    assert "sin fuente" in web.NO_MADE_UP and "[n]" in web.NO_MADE_UP
+
+
+def test_the_history_repeats_what_was_sent_and_is_not_cut_every_turn():
+    """2026-12-22: each follow-up made the model read the whole conversation again (1.9 s before the first word on
+    the sixth): the hints under a question were missing from the history, so nothing it had read could be reused."""
+    s = agent.Session()
+    s.asked = ("¿y eso?", "¿y eso?\n\n(Sigue la conversación.)")
+    s.remember("¿y eso?", "Esto.")
+    s.remember("¿y eso?", "Lo otro.")  # asked again, answered by another model: the first one stays as it was
+    assert s.messages()[0].parts[0].content.endswith("(Sigue la conversación.)")
+    assert s.messages()[2].parts[0].content == "¿y eso?"
+    starts = []
+    for i in range(40):
+        s.remember(f"pregunta {i}", "x" * 1500)
+        starts.append(s.messages()[0].parts[0].content)
+        assert sum(len(q) + len(a) for q, a in s.turns) <= agent.HISTORY_MAX
+    assert sum(a != b for a, b in zip(starts, starts[1:])) <= 8
